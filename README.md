@@ -38,7 +38,7 @@ src/llmscan/
   flow.py                 AST data-flow features and the symbolic second stage (Lab 6)
   calibration.py          model decision + Platt-calibrated confidence (Lab 6)
   context.py              context extraction for the real-code cases
-  scan.py                 command-line scanner
+  scan.py                 the scanner: Scanner class (Python API) and command line
 experiments/
   run_experiments.py      Lab 3: tuning and choice on validation, one final test
   run_app_experiments.py  evaluation on real application code
@@ -57,10 +57,10 @@ reports/
                           improvements_part*.json, final_analysis.json, ...)
   figures/                all figures used in the report
 models/
-  scanner_model.joblib     Lab 3 model (TF-IDF + Logistic Regression); used by scan.py today
-  scanner_model_v2.joblib  step-4 model (char n-grams + Linear SVM); not yet used by scan.py
-  scanner_model_v3.joblib  Lab 6 model (char n-grams + flow features + Linear SVM); apply
-                           llmscan.flow.adjust(label, code, veto_confirm) to each prediction
+  scanner_model.joblib     Lab 3 model (TF-IDF + Logistic Regression)
+  scanner_model_v2.joblib  step-4 model (char n-grams + Linear SVM)
+  scanner_model_v3.joblib  Lab 6 bundle used by scan.py: char n-grams + AST flow features +
+                           Linear SVM, calibrated confidence, AST second stage
 examples/
   vulnerable_app.py       small deliberately vulnerable app for the demo
 docs/
@@ -95,6 +95,9 @@ python data/build_appset.py
 python experiments/pilot/check_llamaindex_cases.py   # simulated attacks (needs sqlalchemy)
 python experiments/run_lab6.py                        # about 1 minute
 python experiments/lab6_stats.py                      # bootstrap intervals, McNemar
+python experiments/save_lab6_model.py                 # model bundle used by the scanner
+python experiments/eval_scanner.py                    # the real scanner on whole files
+python -m unittest discover -s tests -v               # scanner tests
 
 # Scanner
 PYTHONPATH=src python -m llmscan.scan examples/vulnerable_app.py
@@ -154,6 +157,26 @@ consistent but not significant with 12 files. On Vanna + PandasAI (seen before) 
 rises 0.46 to 0.56 but pair accuracy falls 0.40 to 0.27. Calibration lowers the calibration
 error but no alarm threshold helped. LLM02 is still not recognised. Details: section 8 of
 the report, `reports/lab6/results.json`, `reports/lab6/stats.json`.
+
+## Using the scanner from the interface
+
+The scanner uses the Lab 6 model. It splits each file into functions, scores every one,
+applies the syntax-tree second stage and returns findings with line ranges, a calibrated
+confidence, the evidence and a suggested fix. The interface can call it in-process
+(`from llmscan.scan import Scanner`) or run `python -m llmscan.scan <path> --format json`.
+The JSON format and all fields are documented in [`docs/scanner_api.md`](docs/scanner_api.md).
+
+Scanned like a user's file (every function, no knowledge of where the problem is,
+`experiments/eval_scanner.py`), results are lower than in the experiments above, which
+score only the functions around the changed lines:
+
+| Whole-file scan | Vanna + PandasAI macro-F1 | LlamaIndex macro-F1 | LlamaIndex detection precision / recall |
+| --- | --- | --- | --- |
+| Step-4 model | 0.36 | 0.10 | 0.50 / 1.00 |
+| **Lab 6 scanner** | **0.53** | **0.31** | 0.50 / 1.00 |
+
+Both flag every LlamaIndex file, vulnerable or not: some other function in each file
+always looks risky. Findings should be shown as "to review", sorted by confidence.
 
 ## Data and licenses
 
