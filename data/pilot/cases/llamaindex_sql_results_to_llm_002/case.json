@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "case_id": "llamaindex_sql_results_to_llm_002",
+  "group_id": "run-llama/llama_index",
+  "source": {
+    "url": "https://github.com/run-llama/llama_index",
+    "commit": "abf5e30743f8c2c46fce69c9a935091e10423fb9",
+    "license": "MIT",
+    "license_file": "LICENSE.upstream",
+    "app_kind": "real_world_app"
+  },
+  "label": {
+    "owasp": "LLM02",
+    "cwe": "CWE-359"
+  },
+  "variants": {
+    "vulnerable": {
+      "file": "vulnerable.py",
+      "origin": "original",
+      "description": "Upstream synthesis call: the full result string, with every row value, is written into the prompt."
+    },
+    "control": {
+      "file": "control.py",
+      "origin": "repaired",
+      "description": "Repaired by the team: only the row count and column names are sent to the LLM; values stay in the response metadata. Protected against the tested disclosure, not certified SAFE."
+    }
+  },
+  "excerpts": [
+    {
+      "role": "target",
+      "file": "llama-index-core/llama_index/core/indices/struct_store/sql_query.py",
+      "start_line": 133,
+      "end_line": 287,
+      "symbol": "NLStructStoreQueryEngine._query"
+    }
+  ],
+  "context": {
+    "method": "manual_same_file",
+    "artifact": "context.json"
+  },
+  "data_flow": {
+    "source": "Rows returned from the application database.",
+    "sink": "The response synthesis prompt sent to the LLM provider (simulated)."
+  },
+  "validation": {
+    "script": "experiments/pilot/check_llamaindex_cases.py",
+    "report": "reports/pilot/llamaindex_cases.json",
+    "live_llm": false,
+    "summary": "Same fake-LLM test as case 001, with synthesis enabled in both files."
+  },
+  "review": {
+    "status": "draft_requires_second_reviewer",
+    "reviewers": []
+  },
+  "split": "fresh_test",
+  "excluded_from_training": true,
+  "assumptions": [
+    "The deployment exposes the component to a model that can be steered by user or document text."
+  ],
+  "limitations": [
+    "No live LLM inference is run; the model output is simulated in the harness.",
+    "The excerpt keeps only the code needed for the target behaviour; imports and unused methods were removed."
+  ],
+  "form": "manual_rows",
+  "variant_of": "llamaindex_sql_results_to_llm_001"
+}

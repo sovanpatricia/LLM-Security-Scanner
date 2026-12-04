@@ -54,9 +54,9 @@
 
 % ------------------------------------------------------------------ title
 \title{\textbf{LLM Security Scanner}\\[4pt]
-       \large Intelligent Algorithm, Evaluation on Real Code and Improvements}
+       \large Intelligent Algorithm, Evaluation on Real Code, Improvements and Statistical Analysis}
 \author{MIRPR 2026--2027}   % add the team members' names here
-\date{November 2026}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -76,6 +76,13 @@ After the improvements of step 4 (Section~\ref{sec:improve}): scoring single fun
 adding real code to training and a stronger regularization, the chosen model (char SVM)
 reaches macro-F1 0.46 and pair accuracy 0.40 on the same test applications, with fewer
 false alarms (6 of 15 safe files instead of 13) but 3 missed data leaks.
+
+In Lab 6 (Section~\ref{sec:lab6}) we added data-flow features from the syntax tree, a
+symbolic second stage that checks for the protection of each category, and calibrated
+confidences, and tested the result once on a new, untouched application (LlamaIndex, 6
+pairs). Macro-F1 rose from 0.33 to 0.54 and pair accuracy from 1/6 to 3/6, but with so few
+pairs the gain is not statistically significant (exact McNemar =0.25$), and data leaks
+(LLM02) are still not recognised.
 
 % =================================================================== 1
 \section{Dataset}
@@ -1122,6 +1129,244 @@ prompt-building code and the pair differs only in the default value of
 file depends only on the \code{llmscan} package). The analysis itself is in
 \code{experiments/run\_final\_analysis.py}, the figure in
 \code{experiments/plot\_step4.py}.
+
+% =================================================================== Lab 6
+\section{New improvements and statistical analysis (Lab 6)}
+\label{sec:lab6}
+
+Step 4 left two weaknesses (Section~\ref{sec:improve}): the model reacts to the topic of
+a function more than to the one line that adds or removes a protection, and LLM02 is
+never recognised. Lab 6 adds two new improvements aimed at the first weakness, a third
+on the confidence of the alarms, a new untouched test application, and a statistical
+analysis of all real-code results. Integration into an application is done by another
+team and is not part of this section.
+
+\subsection{A new, untouched test application}
+
+The test applications of steps 3 and 4 (Vanna, PandasAI) have now been scored twice, so a
+third score on them would no longer be an unbiased estimate. Before any Lab 6 training or
+tuning we therefore added a fifth application, \textbf{LlamaIndex}
+(\code{run-llama/llama\_index}, MIT license, commit \code{abf5e30}), as a separate split
+\code{fresh\_test} in \code{data/pilot/splits.json}. It has 6 cases (12 files), built with
+the same schema and rules as the other cases (\code{data/pilot/README.md}):
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm} c >{\raggedright\arraybackslash}X@{}}
+\toprule
+Case & Label & Vulnerable file / control file \\
+\midrule
+code\_interpreter\_001 & LLM05 & upstream tool runs model-written code with \code{subprocess.run} / refuses without a sandbox \\
+code\_interpreter\_002 (through helper) & LLM05 & a helper falls back to the host / the helper raises \\
+sql\_write\_access\_001 & LLM06 & upstream \code{run\_sql} commits any statement / only one \code{SELECT} accepted \\
+sql\_write\_access\_002 (denylist) & LLM06 & only \code{DROP} is blocked / \code{SELECT} allowlist \\
+sql\_results\_to\_llm\_001 (default) & LLM02 & \code{synthesize\_response=True} sends rows to the LLM / default \code{False} \\
+sql\_results\_to\_llm\_002 & LLM02 & every row value in the synthesis prompt / only row count and column names \\
+\bottomrule
+\end{tabularx}
+\caption{Fresh test cases (LlamaIndex). Each pair has a simulated-attack check
+(\code{experiments/pilot/check\_llamaindex\_cases.py}): the attack succeeds only on the
+vulnerable file in all 6 pairs (\code{reports/pilot/llamaindex\_cases.json}).}
+\label{tab:fresh}
+\end{table}
+
+\subsection{Improvements}
+
+\begin{enumerate}
+  \item[A.] \textbf{Data-flow features from the syntax tree} (\code{src/llmscan/flow.py}).
+        Each function is parsed with Python's \code{ast} module and 34 features are
+        computed: \emph{sources} (values returned by an LLM call, tool arguments such as
+        \code{code} or \code{sql}, rows read from a database or data frame),
+        \emph{sinks} (code execution, SQL execution, prompts sent to an LLM),
+        \emph{flows} from a source to a sink through assignments in the same function,
+        and \emph{guards} (sandbox, a \code{raise} on the path, read-only connection,
+        \code{SELECT} allowlist, parameterised SQL, defaults that keep data away from the
+        model, sensitive column names). The feature block is joined to the step-4 char
+        n-grams before the linear SVM; its weight, the subset (all features or only those
+        that describe a risk or a protection) and $C$ are tuned on validation.
+  \item[B.] \textbf{A symbolic second stage} on top of the model. \emph{Veto}: a non-SAFE
+        prediction becomes SAFE when the syntax tree shows the protection for that
+        category (read-only access or allowlist for LLM06; a sandbox with no host
+        fallback, or parameterised SQL, for LLM05; a default that keeps rows away from the
+        model for LLM02). \emph{Confirm}: a SAFE prediction becomes category $X$ when $X$
+        is the only category with unguarded risk evidence. Both rules are written once,
+        for all categories, and are switched on or off on validation.
+  \item[C.] \textbf{Calibration and an alarm threshold} (\code{src/llmscan/calibration.py}).
+        Platt scaling with 3-fold cross-validation gives a probability for each decision;
+        a function would be flagged only if that probability is at least $\tau$,
+        $\tau\in\{0, 0.3, \dots, 0.7\}$ chosen on validation. Wrapping the SVM directly in
+        \code{CalibratedClassifierCV} changed its decisions (almost everything became SAFE,
+        macro-F1 0.31), so the decision stays with the original model and calibration is
+        used only for the confidence.
+\end{enumerate}
+
+\textbf{Protocol} (fixed before any fresh-test prediction, \code{experiments/run\_lab6.py}):
+training data and leave-one-app-out validation exactly as in step 4 (synthetic snippets +
+target functions of DVLA and streamlit-agent, real functions weighted 5). Three model
+families (step-4 SVM; SVM + flow features; Logistic Regression on tokens + flow features)
+$\times$ calibration on/off $\times$ second stage off/veto/veto+confirm, about 140
+settings in total, all scored on the 9 validation pairs. Choice: highest validation
+macro-F1, then pair accuracy, then detection F1. The step-4 model is one of the
+candidates, so it is replaced only if something beats it on validation. Then one test run:
+all candidates are scored on the fresh test; only the chosen model's score is the result.
+
+\subsection{Results on validation}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Candidate (best setting of each) & Macro-F1 & Pair acc. & Det.\ F1 \\
+\midrule
+Step-4 SVM (svm\_v2) & 0.64 & 0.22 & 0.70 \\
+\quad + veto & 0.84 & 0.67 & 0.84 \\
+\quad + veto + confirm & 0.84 & 0.67 & 0.84 \\
+SVM + flow features ($C=0.03$, weight 0.25, risk subset) & 0.67 & 0.22 & 0.67 \\
+\quad + veto & 0.81 & 0.56 & 0.78 \\
+\quad \textbf{+ veto + confirm (chosen)} & \textbf{0.87} & \textbf{0.67} & \textbf{0.84} \\
+LogReg + flow features & 0.42 & 0.11 & 0.47 \\
+\quad + veto + confirm & 0.78 & 0.67 & 0.75 \\
+\midrule
+Any of the above + calibration, best $\tau$ & $\le$0.84 & $\le$0.67 & $\le$0.84 \\
+\bottomrule
+\end{tabular}
+\caption{Leave-one-app-out validation (18 files, 9 pairs). Source:
+\code{reports/lab6/results.json}.}
+\label{tab:lab6val}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Flow features alone help little} (0.64 to 0.67). With all 34 features and a
+        larger weight they hurt (down to 0.22): features such as ``there is SQL here''
+        describe the topic again, and with only one real application per round the model
+        links them to the wrong category. Only the risk/protection subset with a small
+        weight helps.
+  \item \textbf{The second stage gives the largest gain} (pair accuracy 0.22 to 0.67): on
+        validation it removes the false alarms on the read-only streamlit-agent controls and
+        on the parameterised DVLA query.
+  \item \textbf{Calibration} lowers the expected calibration error of the decisions on
+        validation (SVM 0.43 to 0.26, LogReg 0.32 to 0.06), so the scores are more honest
+        as confidences, but \textbf{no threshold $\tau>0$ helped}: every alarm it held back
+        on validation was a correct one. The chosen model therefore uses $\tau=0$.
+  \item \textbf{The validation score is optimistic}: about 140 settings were compared on 9
+        pairs, and the veto and confirm rules were written by looking at the validation
+        errors.
+\end{itemize}
+
+\subsection{Results on the fresh test application}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Macro-F1 & Det.\ precision & Det.\ recall & Pair acc. & False alarms \\
+\midrule
+Step-4 SVM (svm\_v2) & 0.33 & 0.67 & 0.67 & 0.17 (1/6) & 2/6 \\
+\textbf{Lab 6: SVM + flow + veto/confirm (chosen)} & \textbf{0.54} & \textbf{0.75} & \textbf{1.00} & \textbf{0.50 (3/6)} & 2/6 \\
+\midrule
+\textcolor{dark}{On Vanna + PandasAI (seen before): step 4} & \textcolor{dark}{0.46} & \textcolor{dark}{0.67} & \textcolor{dark}{0.80} & \textcolor{dark}{0.40} & \textcolor{dark}{6/15} \\
+\textcolor{dark}{On Vanna + PandasAI (seen before): Lab 6} & \textcolor{dark}{0.56} & \textcolor{dark}{0.59} & \textcolor{dark}{0.87} & \textcolor{dark}{0.27} & \textcolor{dark}{9/15} \\
+\bottomrule
+\end{tabular}
+\caption{Fresh test (LlamaIndex, 12 files, 6 pairs), one run after the choice. The grey
+rows are the earlier test applications, reported for transparency only.}
+\label{tab:lab6test}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{../reports/figures/lab6_confusion_fresh_test.png}
+\caption{Confusion matrices on the fresh test, step-4 model (left) and Lab 6 model (right).}
+\label{fig:lab6conf}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{On the untouched application the Lab 6 model is better}: macro-F1 0.33 to
+        0.54, pair accuracy 1/6 to 3/6, and it now finds every vulnerable file (recall
+        1.00). The step-4 model missed both write-access cases (predicted SAFE); the
+        \emph{confirm} rule recognises the unguarded \code{run\_sql}, and the model with
+        flow features recognises the first code-interpreter case (step 4: LLM07).
+  \item \textbf{LLM02 is still never recognised}: both data-to-LLM files are predicted
+        LLM06 (the function is about SQL). In the first pair the flow features do see the
+        difference (\code{default\_share\_true} against \code{default\_share\_false}), but
+        their weight is small and the second stage does not change a non-SAFE label into
+        another category. In the second pair the rows reach the prompt through a helper
+        method, which the analysis (one function at a time) cannot follow.
+  \item \textbf{One control is still a false alarm for the wrong reason}: in
+        \code{code\_interpreter\_001} the control calls the sandbox runner with
+        \code{sys.executable}, which our guard rule takes for a host-execution fallback, so
+        the veto does not fire. This is a flaw of the rule, found only on the test, and it
+        is reported rather than fixed. Similarly, the sandbox pattern also matches the word
+        \code{container} in \code{\_sql\_context\_container}, a harmless false match here.
+  \item \textbf{On Vanna and PandasAI the picture is mixed}: macro-F1 rises (0.46 to 0.56)
+        but pair accuracy falls (0.40 to 0.27), because the confirm rule also raises three
+        new false alarms there. These applications had been seen before and do not decide
+        anything, but they show that the gain is not uniform.
+\end{itemize}
+
+\subsection{Statistical analysis}
+
+The test sets are small, so every number above has a wide uncertainty. We estimate it with
+a \textbf{paired bootstrap over pairs} (5000 resamples; both files of a pair, and both
+models, always use the same resample), and test the difference between the two models with
+an \textbf{exact McNemar test} on the items where only one of them is correct
+(\code{experiments/lab6\_stats.py}, \code{reports/lab6/stats.json}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Test set & Pairs & Macro-F1 step 4 & Macro-F1 Lab 6 & Difference [95\% CI] & McNemar $p$ (files) \\
+\midrule
+Fresh (LlamaIndex) & 6 & 0.33 [0.10, 0.46] & 0.54 [0.29, 0.71] & +0.21 [+0.01, +0.43] & 0.25 \\
+Vanna + PandasAI & 15 & 0.46 [0.24, 0.68] & 0.56 [0.36, 0.72] & +0.10 [$-$0.17, +0.35] & 1.00 \\
+Pooled & 21 & 0.42 [0.25, 0.57] & 0.58 [0.41, 0.73] & +0.16 [$-$0.05, +0.36] & 0.61 \\
+\bottomrule
+\end{tabular}
+\caption{Point estimates with 95\% paired-bootstrap percentile intervals. McNemar on file
+correctness: fresh 3 files correct only with Lab 6, 0 only with step 4; Vanna + PandasAI
+6 and 6; pooled 9 and 6.}
+\label{tab:lab6stats}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../reports/figures/lab6_bootstrap.png}
+\caption{95\% paired-bootstrap intervals for macro-F1, pair accuracy and detection F1.}
+\label{fig:lab6boot}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{On the fresh test} the bootstrap interval of the macro-F1 difference just
+        excludes zero (one-sided bootstrap $p=0.017$), but the exact McNemar test is not
+        significant ($p=0.25$): only 3 files change, and with 12 files no difference
+        smaller than 6 discordant files can reach $p<0.05$. We read this as \emph{a
+        consistent direction, not a proven improvement}.
+  \item \textbf{Pair accuracy} has very wide intervals: Wilson 95\% interval
+        [0.19, 0.81] for 3/6 (Lab 6) and [0.03, 0.56] for 1/6 (step 4); they overlap.
+  \item \textbf{Pooled over 21 pairs} the macro-F1 gain is +0.16 with an interval that
+        includes zero, and pair accuracy is equal (7/21 for both models).
+  \item \textbf{Validation-to-test gap}: 0.87 on validation against 0.54 on the fresh test,
+        the expected optimism of choosing among about 140 settings on 9 pairs.
+\end{itemize}
+
+\subsection{Limitations of Lab 6}
+
+\begin{itemize}
+  \item \textbf{Six fresh pairs from one application.} Enough to see a direction, not to
+        prove a difference; a test with several new applications is needed.
+  \item \textbf{Not a blind test.} The fresh cases and the second-stage rules were written by
+        the same person on the same day. The rules were tuned on validation only and did
+        not change after the test run, but a test built by someone who has not seen the
+        rules would be cleaner. Most patterns in the fresh cases (sandbox refusal,
+        allowlist) also occur in the earlier applications, which were already known.
+  \item \textbf{Hand-written rules.} The second stage is interpretable but brittle (see the
+        sandbox example above) and covers only LLM02, LLM05 and LLM06.
+  \item \textbf{Oracle units.} As in step 4, the evaluation scores the functions around the
+        lines where the two files differ; a real scan has to score every function.
+  \item \textbf{Simulated attacks}, no live LLM; labels from one annotator, second review
+        pending.
+\end{itemize}
 
 % =================================================================== 8
 \section{Code, app and how to reproduce}

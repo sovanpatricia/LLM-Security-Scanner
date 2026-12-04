@@ -47,7 +47,7 @@ class AppsetTests(unittest.TestCase):
         labels = defaultdict(set)
         for row in load_rows():
             labels[row['split']].add(row['label'])
-        self.assertEqual(set(labels), {'app_validation', 'app_test'})
+        self.assertEqual(set(labels), {'app_validation', 'app_test', 'fresh_test'})
         for split, found in labels.items():
             self.assertTrue(TARGETS | {'SAFE'} <= found, (split, found))
 

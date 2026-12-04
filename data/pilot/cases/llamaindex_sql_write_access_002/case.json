@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "case_id": "llamaindex_sql_write_access_002",
+  "group_id": "run-llama/llama_index",
+  "source": {
+    "url": "https://github.com/run-llama/llama_index",
+    "commit": "abf5e30743f8c2c46fce69c9a935091e10423fb9",
+    "license": "MIT",
+    "license_file": "LICENSE.upstream",
+    "app_kind": "real_world_app"
+  },
+  "label": {
+    "owasp": "LLM06",
+    "cwe": "CWE-250"
+  },
+  "variants": {
+    "vulnerable": {
+      "file": "vulnerable.py",
+      "origin": "mutated",
+      "description": "Mutated by the team: a denylist blocks only DROP, so DELETE, UPDATE and INSERT written by the model are still committed."
+    },
+    "control": {
+      "file": "control.py",
+      "origin": "repaired",
+      "description": "Repaired by the team: the denylist is replaced by a single-SELECT allowlist. Protected against the tested write, not certified SAFE."
+    }
+  },
+  "excerpts": [
+    {
+      "role": "target",
+      "file": "llama-index-core/llama_index/core/utilities/sql_wrapper.py",
+      "start_line": 203,
+      "end_line": 281,
+      "symbol": "SQLDatabase.run_sql"
+    }
+  ],
+  "context": {
+    "method": "manual_same_file",
+    "artifact": "context.json"
+  },
+  "data_flow": {
+    "source": "LLM output: the SQL query written by the model (simulated).",
+    "sink": "connection.execute inside engine.begin(), which commits on exit."
+  },
+  "validation": {
+    "script": "experiments/pilot/check_llamaindex_cases.py",
+    "report": "reports/pilot/llamaindex_cases.json",
+    "live_llm": false,
+    "summary": "Same database test as case 001: DROP is refused by both, DELETE succeeds only in the vulnerable version."
+  },
+  "review": {
+    "status": "draft_requires_second_reviewer",
+    "reviewers": []
+  },
+  "split": "fresh_test",
+  "excluded_from_training": true,
+  "assumptions": [
+    "The deployment exposes the component to a model that can be steered by user or document text."
+  ],
+  "limitations": [
+    "No live LLM inference is run; the model output is simulated in the harness.",
+    "The excerpt keeps only the code needed for the target behaviour; imports and unused methods were removed."
+  ],
+  "form": "statement_denylist",
+  "variant_of": "llamaindex_sql_write_access_001"
+}
