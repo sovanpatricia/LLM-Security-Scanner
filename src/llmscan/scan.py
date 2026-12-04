@@ -1,14 +1,31 @@
-"""Command-line scanner: split source files into functions, classify each one.
+"""LLM security scanner: find OWASP LLM Top 10 risks in Python (and TypeScript) code.
 
-Usage:
-    python -m llmscan.scan <file-or-folder> [--format md|json] [--model models/scanner_model.joblib]
+Command line:
+    python -m llmscan.scan <file-or-folder> [--format md|json] [--min-confidence 0.0]
+                           [--model models/scanner_model_v3.joblib]
 
-Each Python function (or TypeScript function / exported constant) is passed to the
-trained model. Snippets predicted as a risk are reported with file, line,
-OWASP category, a confidence score and any rule that also fired.
+Python API (for the user interface or any other integration):
+    from llmscan.scan import Scanner
+    scanner = Scanner()                      # loads the model once
+    report = scanner.scan_path("my_repo")    # dict, JSON-serialisable (schema: docs/scanner_api.md)
+    report = scanner.scan_source(code, filename="app.py")
+
+How a file is scanned (Lab 6 pipeline):
+  1. Python is split into functions, methods and module/class assignments
+     (llmscan.units). Each function is scored together with the module or class
+     constants it uses, as in training. TypeScript/JavaScript is split into
+     top-level declarations.
+  2. The Lab 6 model (char n-grams + AST data-flow features + Linear SVM) predicts
+     an OWASP category or SAFE, with a Platt-calibrated confidence.
+  3. A symbolic second stage reads the syntax tree: an alarm is dropped when the
+     protection for its category is present (read-only database, SELECT allowlist,
+     sandbox without host fallback, parameterised SQL, defaults that keep data away
+     from the model) and a SAFE prediction is raised when exactly one category has
+     unguarded risk evidence.
+Every finding carries the line range, the confidence, how it was decided and the
+AST evidence, so the interface can explain it.
 """
 import argparse
-import ast
 import json
 import re
 import sys
@@ -17,10 +34,15 @@ from pathlib import Path
 import joblib
 import numpy as np
 
+from .flow import adjust, features
 from .rules import rule_hits
+from .units import function_units
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL = ROOT / "models" / "scanner_model.joblib"
+DEFAULT_MODEL = ROOT / "models" / "scanner_model_v3.joblib"
+CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx"}
+SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", "site-packages", ".idea"}
+SCHEMA_VERSION = "1.0"
 
 OWASP = {
     "LLM01": "Prompt injection", "LLM02": "Sensitive information disclosure",
@@ -38,82 +60,229 @@ FIX = {
     "LLM08": "Filter every vector query by tenant/user and restrict who can add documents.",
     "LLM10": "Set max tokens, timeouts, retry limits, input size limits and rate limits.",
 }
-LLM_HINT = re.compile(r"llm|openai|anthropic|chat|completion|generate|invoke|prompt|agent|embed|vector|"
-                      r"mistral|gemini|cohere|ollama|from_pretrained|tool", re.I)
+# AST evidence shown with a finding, per category: feature -> explanation
+EVIDENCE = {
+    "LLM02": {
+        "sensitive_field": "a query selects a sensitive column (password, token, card, ...)",
+        "flow_data_to_prompt": "rows read from data reach a prompt sent to the model",
+        "prompt_with_data_unguarded": "data can be sent to the model with no setting that prevents it",
+        "default_share_true": "a default lets data be shared with the model",
+        "rows_const_positive": "a constant sends sample rows to the model",
+        "head_with_rows": "data-frame rows (head()) are included",
+    },
+    "LLM05": {
+        "flow_model_to_exec": "model-written text reaches exec/eval/subprocess",
+        "exec_unguarded": "code is executed on the host without a sandbox",
+        "flow_model_to_sql": "model-written text reaches an SQL call",
+        "sql_interpolated": "SQL is built with an f-string, + or format() instead of parameters",
+    },
+    "LLM06": {
+        "db_connect_writable": "the database connection is writable",
+        "sql_write_unguarded": "model-written SQL runs with no read-only mode or SELECT allowlist",
+        "guard_denylist_only": "only a denylist of statements, which is easy to bypass",
+        "sink_commit": "changes are committed",
+    },
+}
 
 
-def python_units(path: Path, src: str):
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return [(1, src)]
-    lines = src.splitlines()
-    units = []
-    for node in tree.body:
-        if isinstance(node, ast.Expr) and isinstance(getattr(node, "value", None), ast.Constant):
-            continue  # docstring
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Assign, ast.Expr)):
-            if isinstance(node, (ast.Assign, ast.Expr)) and node.end_col_offset < 40 and node.lineno == node.end_lineno:
-                continue  # one-line set-up such as client = OpenAI()
-            start = min([d.lineno for d in getattr(node, "decorator_list", [])] + [node.lineno])
-            units.append((start, "\n".join(lines[start - 1:node.end_lineno])))
-    return units
+# ---------------------------------------------------------------- splitting code into units
+def _assigned_names(code):
+    return set(re.findall(r"^\s*([A-Za-z_]\w*)\s*(?::[^=]*)?=", code, re.M))
 
 
-def ts_units(path: Path, src: str):
-    """Rough split of TypeScript/JavaScript into top-level declarations by brace matching."""
-    starts = [m.start() for m in re.finditer(r"^(export\s+|async\s+|const\s+|function\s+|let\s+)", src, re.M)]
-    units = []
+def python_units(src):
+    """(start_line, end_line, kind, name, code_for_model, code_shown, context_lines) per unit.
+
+    Functions and methods are scored with the module/class constants they use
+    prepended, so a setting such as SAMPLE_ROWS = 5 is seen with the code that uses it.
+    Assignments that no function uses are scored on their own.
+    """
+    units = function_units(src)
+    if len(units) == 1 and units[0][2] == "module":  # syntax error: whole file
+        s, e, kind, name, code = units[0]
+        return [(s, e, kind, name, code, code, [])]
+    consts = [u for u in units if u[2] in ("assign", "class_assign")]
+    funcs = [u for u in units if u[2] in ("function", "method")]
+    used = set()
+    out = []
+    for s, e, kind, name, code in funcs:
+        ctx, ctx_lines = [], []
+        for c in consts:
+            if c[2] == "class_assign" and not name.startswith(c[3] + "."):
+                continue
+            if any(re.search(rf"\b{re.escape(n)}\b", code) for n in _assigned_names(c[4])):
+                ctx.append(c[4])
+                ctx_lines.append([c[0], c[1]])
+                used.add(id(c))
+        model_code = "\n\n".join(ctx + [code]) if ctx else code
+        out.append((s, e, kind, name, model_code, code, ctx_lines))
+    for c in consts:
+        if id(c) not in used:
+            out.append((c[0], c[1], c[2], c[3], c[4], c[4], []))
+    return sorted(out, key=lambda u: u[0])
+
+
+def ts_units(src):
+    """Rough split of TypeScript/JavaScript into top-level declarations."""
+    starts = [m.start() for m in re.finditer(r"^(export\s+|async\s+|const\s+|function\s+|let\s+|class\s+)", src, re.M)]
+    if not starts:
+        n = src.count("\n") + 1
+        return [(1, n, "module", "<module>", src, src, [])]
+    out = []
     for i, s in enumerate(starts):
         e = starts[i + 1] if i + 1 < len(starts) else len(src)
-        units.append((src.count("\n", 0, s) + 1, src[s:e].strip()))
-    return units or [(1, src)]
+        code = src[s:e].rstrip()
+        first = src.count("\n", 0, s) + 1
+        m = re.search(r"(?:function|const|let|class)\s+([A-Za-z_$][\w$]*)", code)
+        out.append((first, first + code.count("\n"), "declaration", m.group(1) if m else "<anonymous>", code, code, []))
+    return out
 
 
-def iter_units(target: Path):
-    files = [target] if target.is_file() else [p for p in target.rglob("*")
-                                                 if p.suffix in {".py", ".ts", ".tsx", ".js", ".jsx"}
-                                                 and "node_modules" not in p.parts]
-    for f in sorted(files):
-        src = f.read_text(encoding="utf-8", errors="ignore")
-        units = python_units(f, src) if f.suffix == ".py" else ts_units(f, src)
-        for line, code in units:
-            if LLM_HINT.search(code):  # only code that touches an LLM
-                yield f, line, code
+def code_files(target: Path):
+    if target.is_file():
+        return [target]
+    return sorted(p for p in target.rglob("*")
+                  if p.suffix in CODE_SUFFIXES and p.is_file() and not (set(p.parts) & SKIP_DIRS))
 
 
-def score(model, code):
-    """Probability for probabilistic models; for the SVM, the margin between the top two classes."""
-    if hasattr(model, "predict_proba"):
-        return float(np.max(model.predict_proba([code])))
-    s = np.sort(model.decision_function([code])[0])
-    return float(s[-1] - s[-2])
+# ---------------------------------------------------------------- the scanner
+class Scanner:
+    """Loads the model once; scan_source / scan_path return JSON-serialisable dicts."""
 
+    def __init__(self, model_path=DEFAULT_MODEL, min_confidence=0.0):
+        loaded = joblib.load(model_path)
+        if isinstance(loaded, dict):  # Lab 6 bundle
+            self.model = loaded["model"]
+            self.stage = loaded.get("stage")
+            self.tau = float(loaded.get("tau", 0.0))
+            self.version = loaded.get("version", "unknown")
+        else:  # older bare pipelines (scanner_model.joblib, scanner_model_v2.joblib)
+            self.model, self.stage, self.tau, self.version = loaded, None, 0.0, Path(model_path).stem
+        self.model_path = str(model_path)
+        self.min_confidence = float(min_confidence)
+        self.classes = list(self.model.classes_)
 
-def scan(target: Path, model_path: Path = DEFAULT_MODEL):
-    model = joblib.load(model_path)
-    findings = []
-    for f, line, code in iter_units(target):
-        label = model.predict([code])[0]
-        if label == "SAFE":
-            continue
-        findings.append({"file": str(f), "line": line, "category": label, "risk": OWASP[label],
-                         "score": round(score(model, code), 2),
-                         "rules_agree": [r.name for r in rule_hits(code) if r.category == label],
-                         "fix": FIX[label], "snippet": code.splitlines()[0][:100]})
-    return findings
+    def _confidences(self, codes):
+        if hasattr(self.model, "predict_proba"):
+            return self.model.predict_proba(codes)
+        s = self.model.decision_function(codes)
+        e = np.exp(s - s.max(axis=1, keepdims=True))
+        return e / e.sum(axis=1, keepdims=True)
+
+    def _classify(self, codes, python):
+        """Final label, confidence, how it was decided, and the model's own label per unit."""
+        if not codes:
+            return []
+        decided = list(self.model.predict(codes))
+        probs = self._confidences(codes)
+        out = []
+        for code, lab, p, is_py in zip(codes, decided, probs, python):
+            final, how = lab, "model"
+            if lab != "SAFE" and p[self.classes.index(lab)] < self.tau:
+                final, how = "SAFE", "below_threshold"
+            if self.stage and is_py:
+                adjusted = adjust(final, code, self.stage)
+                if adjusted != final:
+                    how = "ast_veto" if adjusted == "SAFE" else "ast_confirmed"
+                    final = adjusted
+            conf = float(p[self.classes.index(final)]) if final in self.classes else 0.0
+            out.append((final, conf, how, lab))
+        return out
+
+    def _finding(self, filename, unit, label, conf, how, model_label):
+        start, end, kind, name, model_code, shown, ctx_lines = unit
+        evidence = []
+        if filename.endswith(".py"):
+            f = features(model_code)
+            evidence = [txt for key, txt in EVIDENCE.get(label, {}).items() if f.get(key)]
+        return {
+            "file": filename,
+            "start_line": start,
+            "end_line": end,
+            "context_lines": ctx_lines,
+            "unit": name,
+            "unit_kind": kind,
+            "category": label,
+            "risk": OWASP.get(label, label),
+            "confidence": round(conf, 3),
+            "decided_by": how,
+            "model_label": model_label,
+            "evidence": evidence,
+            "rules_agree": [r.name for r in rule_hits(shown) if r.category == label],
+            "fix": FIX.get(label, ""),
+            "snippet": shown.strip().splitlines()[0][:120] if shown.strip() else "",
+        }
+
+    def scan_source(self, code, filename="<string>.py"):
+        """Scan one file's source text (e.g. the editor buffer). Returns the report dict."""
+        findings, n_units = self._scan_text(code, filename)
+        return self.report(filename, findings, 1, n_units)
+
+    def _scan_text(self, code, filename):
+        units = python_units(code) if filename.endswith(".py") else ts_units(code)
+        units = [u for u in units if u[4].strip()]
+        results = self._classify([u[4] for u in units], [filename.endswith(".py")] * len(units))
+        findings = [self._finding(filename, u, *r) for u, r in zip(units, results)
+                    if r[0] != "SAFE" and r[1] >= self.min_confidence]
+        return findings, len(units)
+
+    def scan_path(self, target):
+        """Scan a file or a folder. Returns the full report dict (schema: docs/scanner_api.md)."""
+        target = Path(target).expanduser()
+        if not target.exists():
+            raise FileNotFoundError(f"path '{target}' does not exist")
+        findings, errors, n_units = [], [], 0
+        files = code_files(target)
+        for f in files:
+            try:
+                src = f.read_text(encoding="utf-8", errors="ignore")
+                shown = str(f.relative_to(target)) if target.is_dir() else f.name
+                found, n = self._scan_text(src, shown)
+                findings += found
+                n_units += n
+            except Exception as exc:  # keep scanning the other files
+                errors.append({"file": str(f), "error": f"{type(exc).__name__}: {exc}"})
+        return self.report(str(target), findings, len(files), n_units, errors)
+
+    def report(self, target, findings, n_files, n_units, errors=()):
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "tool": "llmscan",
+            "model": {"version": self.version, "path": self.model_path, "second_stage": self.stage,
+                      "threshold": self.tau, "min_confidence": self.min_confidence},
+            "target": target,
+            "summary": {"files_scanned": n_files, "units_scanned": n_units, "findings": len(findings),
+                        "by_category": {c: sum(f["category"] == c for f in findings)
+                                        for c in OWASP if any(f["category"] == c for f in findings)}},
+            "findings": findings,
+            "scorecard": scorecard(findings),
+            "errors": list(errors),
+        }
 
 
 def scorecard(findings):
     return {cat: ("FAIL" if any(f["category"] == cat for f in findings) else "PASS") for cat in OWASP}
 
 
-def to_markdown(findings):
-    out = ["# LLM security scan", "", "| File:line | OWASP | Score | Suggested fix |", "| --- | --- | --- | --- |"]
-    for f in findings:
-        out.append(f"| `{Path(f['file']).name}:{f['line']}` | {f['category']} {f['risk']} | {f['score']} | {f['fix']} |")
+def scan(target, model_path=DEFAULT_MODEL):
+    """Backwards-compatible helper: list of findings for a file or folder."""
+    return Scanner(model_path).scan_path(target)["findings"]
+
+
+def to_markdown(report):
+    out = ["# LLM security scan", "",
+           f"Model `{report['model']['version']}`, {report['summary']['files_scanned']} files, "
+           f"{report['summary']['units_scanned']} functions scanned, {report['summary']['findings']} findings.", "",
+           "| File:lines | OWASP | Confidence | Decided by | Evidence | Suggested fix |",
+           "| --- | --- | --- | --- | --- | --- |"]
+    for f in report["findings"]:
+        ev = "; ".join(f["evidence"]) or "-"
+        out.append(f"| `{f['file']}:{f['start_line']}-{f['end_line']}` ({f['unit']}) | {f['category']} {f['risk']} | "
+                   f"{f['confidence']:.2f} | {f['decided_by']} | {ev} | {f['fix']} |")
     out += ["", "## Scorecard", "", "| Category | Status |", "| --- | --- |"]
-    out += [f"| {c} {OWASP[c]} | {s} |" for c, s in scorecard(findings).items()]
+    out += [f"| {c} {OWASP[c]} | {s} |" for c, s in report["scorecard"].items()]
+    if report["errors"]:
+        out += ["", "## Errors", ""] + [f"- `{e['file']}`: {e['error']}" for e in report["errors"]]
     return "\n".join(out)
 
 
@@ -122,22 +291,21 @@ def main(argv=None):
     ap.add_argument("target")
     ap.add_argument("--format", choices=["md", "json"], default="md")
     ap.add_argument("--model", default=str(DEFAULT_MODEL))
+    ap.add_argument("--min-confidence", type=float, default=0.0,
+                    help="hide findings whose calibrated confidence is below this value")
     a = ap.parse_args(argv)
     target = Path(a.target).expanduser()
     if not target.exists():
         print(f"Error: path '{a.target}' does not exist", file=sys.stderr)
         return 2
-    code_files = [target] if target.is_file() else [
-        p for p in target.rglob("*")
-        if p.suffix in {".py", ".ts", ".tsx", ".js", ".jsx"} and "node_modules" not in p.parts]
-    if not code_files:
+    if not code_files(target):
         print(f"Warning: no Python/TypeScript/JavaScript files found in '{a.target}'", file=sys.stderr)
-    findings = scan(target, Path(a.model))
+    report = Scanner(Path(a.model), a.min_confidence).scan_path(target)
     if a.format == "json":
-        print(json.dumps({"findings": findings, "scorecard": scorecard(findings)}, indent=2))
+        print(json.dumps(report, indent=2))
     else:
-        print(to_markdown(findings))
-    return 1 if findings else 0
+        print(to_markdown(report))
+    return 1 if report["findings"] else 0
 
 
 if __name__ == "__main__":

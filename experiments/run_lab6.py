@@ -1,8 +1,8 @@
 """Lab 6: new improvements, chosen on validation, scored once on an untouched application.
 
 Run from the repository root:  python experiments/run_lab6.py
-Outputs: reports/lab6/results.json, reports/figures/lab6_*.png,
-         models/scanner_model_v3.joblib (the chosen model)
+Outputs: reports/lab6/results.json, reports/figures/lab6_*.png
+(the scanner's model bundle is saved by experiments/save_lab6_model.py)
 
 PROTOCOL (fixed before any prediction on the fresh test application):
   Data. Training: Lab 3 synthetic snippets + target units of the validation
@@ -32,7 +32,6 @@ import sys
 import time
 from pathlib import Path
 
-import joblib
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
@@ -47,22 +46,18 @@ from sklearn.svm import LinearSVC  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT / 'experiments'))
-from llmscan.features import code_tokens, strip_comments  # noqa: E402
+from llmscan.features import code_tokens  # noqa: E402
 from llmscan.calibration import DecisionWithCalibratedConfidence  # noqa: E402
 from llmscan.flow import FlowFeatures, adjust  # noqa: E402
+from llmscan.models import _strip  # noqa: E402  (importable, so saved models load anywhere)
 from run_app_experiments import APP_CLASSES, app_metrics, key  # noqa: E402
 from run_improvements import unit_table  # noqa: E402
 
 OUT = ROOT / 'reports/lab6/results.json'
-MODEL_OUT = ROOT / 'models/scanner_model_v3.joblib'
 FIG = ROOT / 'reports/figures'
 SEED = 42
 REAL_WEIGHT = 5
 TAUS = (0.0, 0.3, 0.4, 0.5, 0.6, 0.7)
-
-
-def _strip(X):
-    return [strip_comments(c) for c in X]
 
 
 def char_tfidf():
@@ -259,7 +254,6 @@ def main():
             cand[split] = app_metrics(files, preds)
             cand[split + '_predictions'] = files.assign(pred=preds)[
                 ['id', 'pair_id', 'group', 'form', 'variant', 'label', 'pred']].to_dict(orient='records')
-    joblib.dump(finals[chosen], MODEL_OUT)
     res['final_fresh_test'] = res['candidates'][chosen]['fresh_test']
     for name, cand in res['candidates'].items():
         f, a = cand['fresh_test'], cand['app_test']

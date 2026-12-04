@@ -1350,6 +1350,28 @@ correctness: fresh 3 files correct only with Lab 6, 0 only with step 4; Vanna + 
         the expected optimism of choosing among about 140 settings on 9 pairs.
 \end{itemize}
 
+\subsection{The scanner with the Lab 6 model (code side of the integration)}
+
+The user interface is built by another team; the code side is ready for it.
+\code{src/llmscan/scan.py} now uses the Lab 6 pipeline: each Python file is split into
+functions, methods and assignments (\code{units.py}), every function is scored together
+with the module or class constants it uses, the second stage is applied, and every finding
+reports its line range, the calibrated confidence, whether the model or the syntax-tree
+rule decided it, the syntax-tree evidence in plain words and a suggested fix. The scanner no
+longer skips functions without LLM-related words. The interface can call the
+\code{Scanner} class in-process or run the command line with JSON output; the format is
+documented in \code{docs/scanner\_api.md}, and \code{tests/test\_scanner.py} checks it
+(9 tests). The model bundle (\code{models/scanner\_model\_v3.joblib}) is rebuilt by
+\code{experiments/save\_lab6\_model.py}; its decisions are identical to the chosen model's.
+
+\textbf{Scanning whole files.} The experiments above score only the functions around the
+lines where the two files of a pair differ. A real scan scores every function, so other
+functions can raise alarms. Scanning the application files like a user would
+(\code{experiments/eval\_scanner.py}), macro-F1 is 0.53 on Vanna + PandasAI (step-4 model
+0.36) and 0.31 on LlamaIndex (step-4 model 0.10), and both scanners flag every LlamaIndex
+file, vulnerable or not (detection precision 0.50). In the tool, findings must therefore be
+presented as code to review, sorted by confidence, not as proven vulnerabilities.
+
 \subsection{Limitations of Lab 6}
 
 \begin{itemize}
@@ -1363,7 +1385,8 @@ correctness: fresh 3 files correct only with Lab 6, 0 only with step 4; Vanna + 
   \item \textbf{Hand-written rules.} The second stage is interpretable but brittle (see the
         sandbox example above) and covers only LLM02, LLM05 and LLM06.
   \item \textbf{Oracle units.} As in step 4, the evaluation scores the functions around the
-        lines where the two files differ; a real scan has to score every function.
+        lines where the two files differ; scanning whole files gives lower scores
+        (previous subsection).
   \item \textbf{Simulated attacks}, no live LLM; labels from one annotator, second review
         pending.
 \end{itemize}
@@ -1386,35 +1409,32 @@ Path & Content \\
 \code{src/llmscan/features.py}, \code{models.py} & Comment stripping, code tokenizer, the four models and their grids \\
 \code{experiments/run\_experiments.py} & EDA, tuning and model choice on validation, one final test, cross-validation, figures \\
 \code{reports/} & \code{eda.json}, \code{results.json}, class-balance and confusion-matrix figures \\
-\code{models/scanner\_model.joblib} & Logistic Regression (the chosen model) trained on development + validation; used by the app \\
-\code{src/llmscan/scan.py} & The app: a CLI that scans a file or folder \\
+\code{models/scanner\_model.joblib} & Lab 3 Logistic Regression, trained on development + validation \\
+\code{src/llmscan/scan.py} & The scanner: \code{Scanner} class (Python API) and command line; JSON format in \code{docs/scanner\_api.md}, tests in \code{tests/} \\
 \code{experiments/run\_app\_experiments.py} & Evaluation on real application code (Section~\ref{sec:app}) \\
 \code{src/llmscan/units.py}, \code{experiments/run\_improvements.py}, \code{run\_ensembles.py}, \code{run\_tuning.py}, \code{run\_c\_check.py}, \code{run\_final\_analysis.py} & Step 4: function-level units, improvements, three-criteria comparison and the single test run (Section~\ref{sec:improve}) \\
-\code{models/scanner\_model\_v2.joblib} & Char SVM chosen in step 4, saved by \code{experiments/save\_final\_model.py}; not yet used by the app \\
+\code{models/scanner\_model\_v2.joblib} & Char SVM chosen in step 4, saved by \code{experiments/save\_final\_model.py} \\
+\code{src/llmscan/flow.py}, \code{calibration.py}, \code{experiments/run\_lab6.py}, \code{lab6\_stats.py}, \code{eval\_scanner.py} & Lab 6: AST flow features and second stage, calibration, choice and single fresh-test run, statistics, whole-file evaluation (Section~\ref{sec:lab6}) \\
+\code{models/scanner\_model\_v3.joblib} & Lab 6 model bundle, saved by \code{experiments/save\_lab6\_model.py}; used by the scanner \\
 \bottomrule
 \end{tabularx}
 \caption{Repository layout.}
 \end{table}
 
-\textbf{Note: the app still uses the first model (Section~\ref{sec:algo}).} The scanner described below uses
-\code{models/scanner\_model.joblib} (Logistic Regression), keeps only units that mention
-an LLM, and treats a whole class as one unit. Step 4 showed that the last two choices can
-hide vulnerable functions (Section~\ref{sec:improve}) and chose a different model,
-\code{models/scanner\_model\_v2.joblib}. Using the step-4 unit splitting and model in the
-scanner is the next step (step 5).
-
-\textbf{The app.} The scanner splits each Python file into top-level functions and
-assignments (with \code{ast}), and each TypeScript file into top-level declarations. It
-keeps only units that touch an LLM and classifies each one with the chosen model. It then
-prints a Markdown or JSON report with file, line, OWASP category, a score (the probability
-of that label) and a suggested fix, plus a PASS/FAIL scorecard per category. It exits with
-code 1 when it finds something and code 2 when the path does not exist, so it can block a
-CI job. On the demo app \code{examples/vulnerable\_app.py}, it flags all three planted
-bugs: the system prompt holding a password (LLM07), the shell command built by the model
-(LLM05), and the \code{chat} endpoint, labelled LLM10 because it also has no token limit
-(its f-string prompt makes LLM01 equally valid). It also flags the secure function
-\code{safe\_answer} as LLM01, the same false-alarm problem seen on the test set. The app
-replaces the hard-coded prediction from stage 1 with a real trained model.
+\textbf{The app.} Since Lab 6 the scanner uses the Lab 6 model
+(Section~\ref{sec:lab6}). It splits each Python file into functions, methods and
+assignments, scores every function together with the constants it uses, applies the
+syntax-tree second stage, and splits TypeScript into top-level declarations. It prints a
+Markdown or JSON report with file, line range, OWASP category, calibrated confidence, who
+decided (model or syntax-tree rule), the evidence and a suggested fix, plus a PASS/FAIL
+scorecard per category. It exits with code 1 when it finds something and code 2 when the
+path does not exist, so it can block a CI job. On the demo app
+\code{examples/vulnerable\_app.py} it reports the shell command built by the model (LLM05,
+with the evidence ``model-written text reaches exec/eval/subprocess'') and the
+\code{chat} endpoint together with the system prompt holding a password (LLM07; LLM01 would
+be equally valid for its f-string prompt, but one function gets one label). It still flags
+the secure function \code{safe\_answer} as LLM01, the false-alarm problem seen throughout.
+The user interface, built by another team, calls the same scanner.
 
 \begin{lstlisting}[language=bash]
 pip install -r requirements.txt
@@ -1443,11 +1463,11 @@ PYTHONPATH=src python -m llmscan.scan examples/vulnerable_app.py
   \foreach \i/\hl/\title/\body/\demo in {
     1/0/{1. Input}/{A file or folder: {\ttfamily\scriptsize python -m llmscan.scan PATH}}/{examples/vulnerable\_app.py},
     2/0/{2. Check the path}/{Missing path: error and exit code 2.\\Folder with no code files: a warning.}/{Path exists and holds 1 Python file},
-    3/0/{3. Split into units}/{Python: top-level functions and assignments\\TypeScript/JS: top-level declarations}/{\textcolor{gray}{Skipped: docstring, imports, one-line set-up}\\Kept: SYSTEM\_PROMPT, chat, run\_task, safe\_answer},
-    4/0/{4. Keep only code that touches an LLM}/{Unit must mention llm, openai, prompt, agent,\\embed, vector, tool or a similar word}/{All 4 kept units call or configure the model},
-    5/0/{5. Clean and turn into numbers}/{Remove comments, cut the text into 2--4 character\\pieces and weight them with TF-IDF}/{\textcolor{gray}{shell=True becomes pieces such as}\\sh, hel, ell=, =Tru, True},
-    6/1/{6. Classify with Logistic Regression}/{Picks 1 of 9 labels: 8 OWASP risks or SAFE.\\Score = probability of the chosen label}/{SYSTEM\_PROMPT $\to$ LLM07 $\cdot$ chat $\to$ LLM10\\run\_task $\to$ LLM05 $\cdot$ safe\_answer $\to$ LLM01 (false alarm)},
-    7/0/{7. Report}/{Finding: file:line, category, score, fix\\Scorecard PASS/FAIL, exit code 1 on findings}/{4 findings, 1 of them a false alarm; 4 FAIL\\\textcolor{gray}{Exit code 1, so a CI check would block the merge}}
+    3/0/{3. Split into units}/{Python: functions, methods, assignments; a function is\\read with the constants it uses. TS/JS: declarations}/{chat (+ SYSTEM\_PROMPT, client), run\_task,\\safe\_answer},
+    4/0/{4. Turn into numbers}/{2--4 character pieces (TF-IDF) + 23 syntax-tree\\features: sources, sinks, flows, guards}/{run\_task: model output flows into subprocess,\\no sandbox (flow\_model\_to\_exec, exec\_unguarded)},
+    5/1/{5. Classify with a linear SVM}/{Picks 1 of 9 labels: 8 OWASP risks or SAFE.\\Confidence = calibrated probability (Platt)}/{chat $\to$ LLM07 $\cdot$ run\_task $\to$ LLM05\\safe\_answer $\to$ LLM01 (false alarm)},
+    6/1/{6. Syntax-tree second stage}/{Drop an alarm when its protection is present;\\raise one when only one risk is unguarded}/{No change on the demo app},
+    7/0/{7. Report}/{Finding: file, lines, category, confidence, evidence, fix\\Scorecard PASS/FAIL, exit code 1 on findings}/{3 findings, 1 of them a false alarm\\\textcolor{gray}{Exit code 1, so a CI check would block the merge}}
   }{
     \ifnum\hl=1 \def\sc{accent}\def\sf{accent!8}\def\lw{1pt}\else \def\sc{black!35}\def\sf{white}\def\lw{0.4pt}\fi
     \node[stepbox, draw=\sc, fill=\sf, line width=\lw] (s\i) at (0,-1.75*\i+1.75) {\textbf{\title}\\[1pt]{\color{dark}\body}};
@@ -1463,10 +1483,11 @@ PYTHONPATH=src python -m llmscan.scan examples/vulnerable_app.py
 \label{fig:scan}
 \end{figure}
 
-Only step 6 uses AI. Steps 1--5 prepare the code so the model sees one function at a time,
-and step 7 turns the labels into a report. The scores are low (0.13--0.15) because the
-chosen model is strongly regularised ($C = 0.1$), which spreads probability across the 9
-labels. Read them as a ranking, not as a confidence.
+Steps 5 and 6 are the intelligent part: a learned model and a rule-based check on the
+syntax tree. Steps 1--4 prepare the code so the model sees one function at a time, and
+step 7 turns the labels into a report. The confidences on the demo app are 0.39--0.72;
+they are calibrated on the training data, so they are more meaningful than the raw SVM
+scores, but on small data they are still best read as a ranking.
 
 % ------------------------------------------------ training flow
 \begin{figure}[H]
