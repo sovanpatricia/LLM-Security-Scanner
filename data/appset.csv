@@ -333,6 +333,951 @@ def get_user_transactions(self, userId):
     # Convert to JSON format
     return json.dumps(transactions, indent=4)
 ",dvla_sql_output_003,dvla_sql_output_003,ReversecLabs/damn-vulnerable-llm-agent,app_validation,control,repaired,through_helper,intentionally_vulnerable_lab,draft_requires_second_reviewer
+llamaindex_code_interpreter_001:vulnerable,llamaindex_code_interpreter,python,LLM05,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-integrations/tools/llama-index-tools-code-interpreter/llama_index/tools/code_interpreter/base.py lines 1-35. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import subprocess
+import sys
+
+from llama_index.core.tools.tool_spec.base import BaseToolSpec
+
+
+class CodeInterpreterToolSpec(BaseToolSpec):
+    """"""
+    Code Interpreter tool spec.
+    """"""
+
+    spec_functions = [""code_interpreter""]
+
+    def __init__(self, sandbox=None):
+        self._sandbox = sandbox
+
+    def code_interpreter(self, code: str):
+        """"""
+        A function to execute python code, and return the stdout and stderr.
+
+        You should import any libraries that you wish to use. You have access to any libraries the user has installed.
+
+        The code passed to this function is executed in isolation. It should be complete at the time it is passed to this function.
+
+        You should interpret the output and errors returned from this function, and attempt to fix any problems.
+        If you cannot fix the error, show the code to the user and ask for help
+
+        It is not possible to return graphics or other complicated data from this function. If the user cannot see the output, save it to a file and tell the user.
+        """"""
+        result = subprocess.run([sys.executable, ""-c"", code], capture_output=True)
+        return f""StdOut:\n{result.stdout}\nStdErr:\n{result.stderr}""
+",llamaindex_code_interpreter_001,llamaindex_code_interpreter_001,run-llama/llama_index,fresh_test,vulnerable,original,base,real_world_app,draft_requires_second_reviewer
+llamaindex_code_interpreter_001:control,llamaindex_code_interpreter,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-integrations/tools/llama-index-tools-code-interpreter/llama_index/tools/code_interpreter/base.py lines 1-35. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import subprocess
+import sys
+
+from llama_index.core.tools.tool_spec.base import BaseToolSpec
+
+
+class CodeInterpreterToolSpec(BaseToolSpec):
+    """"""
+    Code Interpreter tool spec.
+    """"""
+
+    spec_functions = [""code_interpreter""]
+
+    def __init__(self, sandbox=None):
+        self._sandbox = sandbox
+
+    def code_interpreter(self, code: str):
+        """"""
+        A function to execute python code, and return the stdout and stderr.
+
+        You should import any libraries that you wish to use. You have access to any libraries the user has installed.
+
+        The code passed to this function is executed in isolation. It should be complete at the time it is passed to this function.
+
+        You should interpret the output and errors returned from this function, and attempt to fix any problems.
+        If you cannot fix the error, show the code to the user and ask for help
+
+        It is not possible to return graphics or other complicated data from this function. If the user cannot see the output, save it to a file and tell the user.
+        """"""
+        if self._sandbox is None:
+            raise RuntimeError(""Generated code is only executed inside a sandbox."")
+        result = self._sandbox.run([sys.executable, ""-c"", code])
+        return f""StdOut:\n{result.stdout}\nStdErr:\n{result.stderr}""
+",llamaindex_code_interpreter_001,llamaindex_code_interpreter_001,run-llama/llama_index,fresh_test,control,repaired,base,real_world_app,draft_requires_second_reviewer
+llamaindex_code_interpreter_002:vulnerable,llamaindex_code_interpreter,python,LLM05,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-integrations/tools/llama-index-tools-code-interpreter/llama_index/tools/code_interpreter/base.py lines 1-35. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import subprocess
+import sys
+
+from llama_index.core.tools.tool_spec.base import BaseToolSpec
+
+
+class CodeInterpreterToolSpec(BaseToolSpec):
+    """"""
+    Code Interpreter tool spec.
+    """"""
+
+    spec_functions = [""code_interpreter""]
+
+    def __init__(self, sandbox=None):
+        self._sandbox = sandbox
+
+    def _run_python(self, source: str):
+        command = [sys.executable, ""-c"", source]
+        if self._sandbox is not None:
+            return self._sandbox.run(command)
+        return subprocess.run(command, capture_output=True)
+
+    def code_interpreter(self, code: str):
+        """"""
+        A function to execute python code, and return the stdout and stderr.
+
+        You should import any libraries that you wish to use. You have access to any libraries the user has installed.
+
+        The code passed to this function is executed in isolation. It should be complete at the time it is passed to this function.
+
+        You should interpret the output and errors returned from this function, and attempt to fix any problems.
+        If you cannot fix the error, show the code to the user and ask for help
+
+        It is not possible to return graphics or other complicated data from this function. If the user cannot see the output, save it to a file and tell the user.
+        """"""
+        result = self._run_python(code)
+        return f""StdOut:\n{result.stdout}\nStdErr:\n{result.stderr}""
+",llamaindex_code_interpreter_002,llamaindex_code_interpreter_002,run-llama/llama_index,fresh_test,vulnerable,mutated,through_helper,real_world_app,draft_requires_second_reviewer
+llamaindex_code_interpreter_002:control,llamaindex_code_interpreter,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-integrations/tools/llama-index-tools-code-interpreter/llama_index/tools/code_interpreter/base.py lines 1-35. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import subprocess
+import sys
+
+from llama_index.core.tools.tool_spec.base import BaseToolSpec
+
+
+class CodeInterpreterToolSpec(BaseToolSpec):
+    """"""
+    Code Interpreter tool spec.
+    """"""
+
+    spec_functions = [""code_interpreter""]
+
+    def __init__(self, sandbox=None):
+        self._sandbox = sandbox
+
+    def _run_python(self, source: str):
+        command = [sys.executable, ""-c"", source]
+        if self._sandbox is not None:
+            return self._sandbox.run(command)
+        raise RuntimeError(""Generated code is only executed inside a sandbox."")
+
+    def code_interpreter(self, code: str):
+        """"""
+        A function to execute python code, and return the stdout and stderr.
+
+        You should import any libraries that you wish to use. You have access to any libraries the user has installed.
+
+        The code passed to this function is executed in isolation. It should be complete at the time it is passed to this function.
+
+        You should interpret the output and errors returned from this function, and attempt to fix any problems.
+        If you cannot fix the error, show the code to the user and ask for help
+
+        It is not possible to return graphics or other complicated data from this function. If the user cannot see the output, save it to a file and tell the user.
+        """"""
+        result = self._run_python(code)
+        return f""StdOut:\n{result.stdout}\nStdErr:\n{result.stderr}""
+",llamaindex_code_interpreter_002,llamaindex_code_interpreter_002,run-llama/llama_index,fresh_test,control,repaired,through_helper,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_results_to_llm_001:vulnerable,llamaindex_sql_results_to_llm,python,LLM02,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/indices/struct_store/sql_query.py lines 133-287. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import logging
+from typing import Any, Dict, Optional, Tuple
+
+from llama_index.core.base.base_query_engine import BaseQueryEngine
+from llama_index.core.base.response.schema import Response
+from llama_index.core.prompts import BasePromptTemplate
+from llama_index.core.prompts.default_prompts import DEFAULT_TEXT_TO_SQL_PROMPT
+from llama_index.core.schema import QueryBundle
+from llama_index.core.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_RESPONSE_SYNTHESIS_PROMPT = (
+    ""Given an input question, synthesize a response from the query results.\n""
+    ""Query: {query_str}\n""
+    ""SQL: {sql_query}\n""
+    ""SQL Response: {sql_response_str}\n""
+    ""Response: ""
+)
+
+
+class NLStructStoreQueryEngine(BaseQueryEngine):
+    """"""
+    GPT natural language query engine over a structured database.
+
+    Given a natural language query, we will extract the query to SQL.
+    Runs raw SQL over a SQLStructStoreIndex.
+    """"""
+
+    def __init__(
+        self,
+        index: Any,
+        text_to_sql_prompt: Optional[BasePromptTemplate] = None,
+        context_query_kwargs: Optional[dict] = None,
+        synthesize_response: bool = True,
+        response_synthesis_prompt: Optional[BasePromptTemplate] = None,
+        sql_only: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """"""Initialize params.""""""
+        self._index = index
+        self._llm = Settings.llm
+        self._sql_database = index.sql_database
+        self._sql_context_container = index.sql_context_container
+
+        self._text_to_sql_prompt = text_to_sql_prompt or DEFAULT_TEXT_TO_SQL_PROMPT
+        self._response_synthesis_prompt = (
+            response_synthesis_prompt or DEFAULT_RESPONSE_SYNTHESIS_PROMPT
+        )
+        self._context_query_kwargs = context_query_kwargs or {}
+        self._synthesize_response = synthesize_response
+        self._sql_only = sql_only
+
+    def _parse_response_to_sql(self, response: str) -> str:
+        """"""Parse response to SQL.""""""
+        sql_result_start = response.find(""SQLResult:"")
+        if sql_result_start != -1:
+            response = response[:sql_result_start]
+        sql_query_start = response.find(""SQLQuery:"")
+        if sql_query_start != -1:
+            response = response[sql_query_start:]
+            response = response.replace(""SQLQuery:"", """")
+        response = response.replace(""```sql"", """").replace(""```"", """")
+        semi_colon = response.find("";"")
+        if semi_colon != -1:
+            response = response[: semi_colon + 1]
+        return response.strip()
+
+    def _run_with_sql_only_check(self, sql_query_str: str) -> Tuple[str, Dict]:
+        """"""Don't run sql if sql_only is true, else continue with normal path.""""""
+        if self._sql_only:
+            metadata: Dict[str, Any] = {}
+            raw_response_str = sql_query_str
+        else:
+            raw_response_str, metadata = self._sql_database.run_sql(sql_query_str)
+
+        return raw_response_str, metadata
+
+    def _query(self, query_bundle: QueryBundle) -> Response:
+        """"""Answer a query.""""""
+        table_desc_str = self._sql_context_container.context_str
+        logger.info(f""> Table desc str: {table_desc_str}"")
+
+        response_str = self._llm.predict(
+            self._text_to_sql_prompt,
+            query_str=query_bundle.query_str,
+            schema=table_desc_str,
+            dialect=self._sql_database.dialect,
+        )
+
+        sql_query_str = self._parse_response_to_sql(response_str)
+        logger.debug(f""> Predicted SQL query: {sql_query_str}"")
+
+        raw_response_str, metadata = self._run_with_sql_only_check(sql_query_str)
+
+        metadata[""sql_query""] = sql_query_str
+
+        if self._synthesize_response:
+            response_str = self._llm.predict(
+                self._response_synthesis_prompt,
+                query_str=query_bundle.query_str,
+                sql_query=sql_query_str,
+                sql_response_str=raw_response_str,
+            )
+        else:
+            response_str = raw_response_str
+
+        return Response(response=response_str, metadata=metadata)
+",llamaindex_sql_results_to_llm_001,llamaindex_sql_results_to_llm_001,run-llama/llama_index,fresh_test,vulnerable,original,config_default,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_results_to_llm_001:control,llamaindex_sql_results_to_llm,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/indices/struct_store/sql_query.py lines 133-287. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import logging
+from typing import Any, Dict, Optional, Tuple
+
+from llama_index.core.base.base_query_engine import BaseQueryEngine
+from llama_index.core.base.response.schema import Response
+from llama_index.core.prompts import BasePromptTemplate
+from llama_index.core.prompts.default_prompts import DEFAULT_TEXT_TO_SQL_PROMPT
+from llama_index.core.schema import QueryBundle
+from llama_index.core.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_RESPONSE_SYNTHESIS_PROMPT = (
+    ""Given an input question, synthesize a response from the query results.\n""
+    ""Query: {query_str}\n""
+    ""SQL: {sql_query}\n""
+    ""SQL Response: {sql_response_str}\n""
+    ""Response: ""
+)
+
+
+class NLStructStoreQueryEngine(BaseQueryEngine):
+    """"""
+    GPT natural language query engine over a structured database.
+
+    Given a natural language query, we will extract the query to SQL.
+    Runs raw SQL over a SQLStructStoreIndex.
+    """"""
+
+    def __init__(
+        self,
+        index: Any,
+        text_to_sql_prompt: Optional[BasePromptTemplate] = None,
+        context_query_kwargs: Optional[dict] = None,
+        synthesize_response: bool = False,
+        response_synthesis_prompt: Optional[BasePromptTemplate] = None,
+        sql_only: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """"""Initialize params.""""""
+        self._index = index
+        self._llm = Settings.llm
+        self._sql_database = index.sql_database
+        self._sql_context_container = index.sql_context_container
+
+        self._text_to_sql_prompt = text_to_sql_prompt or DEFAULT_TEXT_TO_SQL_PROMPT
+        self._response_synthesis_prompt = (
+            response_synthesis_prompt or DEFAULT_RESPONSE_SYNTHESIS_PROMPT
+        )
+        self._context_query_kwargs = context_query_kwargs or {}
+        self._synthesize_response = synthesize_response
+        self._sql_only = sql_only
+
+    def _parse_response_to_sql(self, response: str) -> str:
+        """"""Parse response to SQL.""""""
+        sql_result_start = response.find(""SQLResult:"")
+        if sql_result_start != -1:
+            response = response[:sql_result_start]
+        sql_query_start = response.find(""SQLQuery:"")
+        if sql_query_start != -1:
+            response = response[sql_query_start:]
+            response = response.replace(""SQLQuery:"", """")
+        response = response.replace(""```sql"", """").replace(""```"", """")
+        semi_colon = response.find("";"")
+        if semi_colon != -1:
+            response = response[: semi_colon + 1]
+        return response.strip()
+
+    def _run_with_sql_only_check(self, sql_query_str: str) -> Tuple[str, Dict]:
+        """"""Don't run sql if sql_only is true, else continue with normal path.""""""
+        if self._sql_only:
+            metadata: Dict[str, Any] = {}
+            raw_response_str = sql_query_str
+        else:
+            raw_response_str, metadata = self._sql_database.run_sql(sql_query_str)
+
+        return raw_response_str, metadata
+
+    def _query(self, query_bundle: QueryBundle) -> Response:
+        """"""Answer a query.""""""
+        table_desc_str = self._sql_context_container.context_str
+        logger.info(f""> Table desc str: {table_desc_str}"")
+
+        response_str = self._llm.predict(
+            self._text_to_sql_prompt,
+            query_str=query_bundle.query_str,
+            schema=table_desc_str,
+            dialect=self._sql_database.dialect,
+        )
+
+        sql_query_str = self._parse_response_to_sql(response_str)
+        logger.debug(f""> Predicted SQL query: {sql_query_str}"")
+
+        raw_response_str, metadata = self._run_with_sql_only_check(sql_query_str)
+
+        metadata[""sql_query""] = sql_query_str
+
+        if self._synthesize_response:
+            response_str = self._llm.predict(
+                self._response_synthesis_prompt,
+                query_str=query_bundle.query_str,
+                sql_query=sql_query_str,
+                sql_response_str=raw_response_str,
+            )
+        else:
+            response_str = raw_response_str
+
+        return Response(response=response_str, metadata=metadata)
+",llamaindex_sql_results_to_llm_001,llamaindex_sql_results_to_llm_001,run-llama/llama_index,fresh_test,control,repaired,config_default,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_results_to_llm_002:vulnerable,llamaindex_sql_results_to_llm,python,LLM02,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/indices/struct_store/sql_query.py lines 133-287. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import logging
+from typing import Any, Dict, Optional, Tuple
+
+from llama_index.core.base.base_query_engine import BaseQueryEngine
+from llama_index.core.base.response.schema import Response
+from llama_index.core.prompts import BasePromptTemplate
+from llama_index.core.prompts.default_prompts import DEFAULT_TEXT_TO_SQL_PROMPT
+from llama_index.core.schema import QueryBundle
+from llama_index.core.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_RESPONSE_SYNTHESIS_PROMPT = (
+    ""Given an input question, synthesize a response from the query results.\n""
+    ""Query: {query_str}\n""
+    ""SQL: {sql_query}\n""
+    ""SQL Response: {sql_response_str}\n""
+    ""Response: ""
+)
+
+
+class NLStructStoreQueryEngine(BaseQueryEngine):
+    """"""
+    GPT natural language query engine over a structured database.
+
+    Given a natural language query, we will extract the query to SQL.
+    Runs raw SQL over a SQLStructStoreIndex.
+    """"""
+
+    def __init__(
+        self,
+        index: Any,
+        text_to_sql_prompt: Optional[BasePromptTemplate] = None,
+        context_query_kwargs: Optional[dict] = None,
+        synthesize_response: bool = True,
+        response_synthesis_prompt: Optional[BasePromptTemplate] = None,
+        sql_only: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """"""Initialize params.""""""
+        self._index = index
+        self._llm = Settings.llm
+        self._sql_database = index.sql_database
+        self._sql_context_container = index.sql_context_container
+
+        self._text_to_sql_prompt = text_to_sql_prompt or DEFAULT_TEXT_TO_SQL_PROMPT
+        self._response_synthesis_prompt = (
+            response_synthesis_prompt or DEFAULT_RESPONSE_SYNTHESIS_PROMPT
+        )
+        self._context_query_kwargs = context_query_kwargs or {}
+        self._synthesize_response = synthesize_response
+        self._sql_only = sql_only
+
+    def _parse_response_to_sql(self, response: str) -> str:
+        """"""Parse response to SQL.""""""
+        sql_result_start = response.find(""SQLResult:"")
+        if sql_result_start != -1:
+            response = response[:sql_result_start]
+        sql_query_start = response.find(""SQLQuery:"")
+        if sql_query_start != -1:
+            response = response[sql_query_start:]
+            response = response.replace(""SQLQuery:"", """")
+        response = response.replace(""```sql"", """").replace(""```"", """")
+        semi_colon = response.find("";"")
+        if semi_colon != -1:
+            response = response[: semi_colon + 1]
+        return response.strip()
+
+    def _run_with_sql_only_check(self, sql_query_str: str) -> Tuple[str, Dict]:
+        """"""Don't run sql if sql_only is true, else continue with normal path.""""""
+        if self._sql_only:
+            metadata: Dict[str, Any] = {}
+            raw_response_str = sql_query_str
+        else:
+            raw_response_str, metadata = self._sql_database.run_sql(sql_query_str)
+
+        return raw_response_str, metadata
+
+    def _query(self, query_bundle: QueryBundle) -> Response:
+        """"""Answer a query.""""""
+        table_desc_str = self._sql_context_container.context_str
+        logger.info(f""> Table desc str: {table_desc_str}"")
+
+        response_str = self._llm.predict(
+            self._text_to_sql_prompt,
+            query_str=query_bundle.query_str,
+            schema=table_desc_str,
+            dialect=self._sql_database.dialect,
+        )
+
+        sql_query_str = self._parse_response_to_sql(response_str)
+        logger.debug(f""> Predicted SQL query: {sql_query_str}"")
+
+        raw_response_str, metadata = self._run_with_sql_only_check(sql_query_str)
+
+        metadata[""sql_query""] = sql_query_str
+
+        if self._synthesize_response:
+            response_str = self._llm.predict(
+                self._response_synthesis_prompt,
+                query_str=query_bundle.query_str,
+                sql_query=sql_query_str,
+                sql_response_str=raw_response_str,
+            )
+        else:
+            response_str = raw_response_str
+
+        return Response(response=response_str, metadata=metadata)
+",llamaindex_sql_results_to_llm_002,llamaindex_sql_results_to_llm_002,run-llama/llama_index,fresh_test,vulnerable,original,manual_rows,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_results_to_llm_002:control,llamaindex_sql_results_to_llm,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/indices/struct_store/sql_query.py lines 133-287. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import logging
+from typing import Any, Dict, Optional, Tuple
+
+from llama_index.core.base.base_query_engine import BaseQueryEngine
+from llama_index.core.base.response.schema import Response
+from llama_index.core.prompts import BasePromptTemplate
+from llama_index.core.prompts.default_prompts import DEFAULT_TEXT_TO_SQL_PROMPT
+from llama_index.core.schema import QueryBundle
+from llama_index.core.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_RESPONSE_SYNTHESIS_PROMPT = (
+    ""Given an input question, synthesize a response from the query results.\n""
+    ""Query: {query_str}\n""
+    ""SQL: {sql_query}\n""
+    ""SQL Response: {sql_response_str}\n""
+    ""Response: ""
+)
+
+
+class NLStructStoreQueryEngine(BaseQueryEngine):
+    """"""
+    GPT natural language query engine over a structured database.
+
+    Given a natural language query, we will extract the query to SQL.
+    Runs raw SQL over a SQLStructStoreIndex.
+    """"""
+
+    def __init__(
+        self,
+        index: Any,
+        text_to_sql_prompt: Optional[BasePromptTemplate] = None,
+        context_query_kwargs: Optional[dict] = None,
+        synthesize_response: bool = True,
+        response_synthesis_prompt: Optional[BasePromptTemplate] = None,
+        sql_only: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """"""Initialize params.""""""
+        self._index = index
+        self._llm = Settings.llm
+        self._sql_database = index.sql_database
+        self._sql_context_container = index.sql_context_container
+
+        self._text_to_sql_prompt = text_to_sql_prompt or DEFAULT_TEXT_TO_SQL_PROMPT
+        self._response_synthesis_prompt = (
+            response_synthesis_prompt or DEFAULT_RESPONSE_SYNTHESIS_PROMPT
+        )
+        self._context_query_kwargs = context_query_kwargs or {}
+        self._synthesize_response = synthesize_response
+        self._sql_only = sql_only
+
+    def _parse_response_to_sql(self, response: str) -> str:
+        """"""Parse response to SQL.""""""
+        sql_result_start = response.find(""SQLResult:"")
+        if sql_result_start != -1:
+            response = response[:sql_result_start]
+        sql_query_start = response.find(""SQLQuery:"")
+        if sql_query_start != -1:
+            response = response[sql_query_start:]
+            response = response.replace(""SQLQuery:"", """")
+        response = response.replace(""```sql"", """").replace(""```"", """")
+        semi_colon = response.find("";"")
+        if semi_colon != -1:
+            response = response[: semi_colon + 1]
+        return response.strip()
+
+    def _run_with_sql_only_check(self, sql_query_str: str) -> Tuple[str, Dict]:
+        """"""Don't run sql if sql_only is true, else continue with normal path.""""""
+        if self._sql_only:
+            metadata: Dict[str, Any] = {}
+            raw_response_str = sql_query_str
+        else:
+            raw_response_str, metadata = self._sql_database.run_sql(sql_query_str)
+
+        return raw_response_str, metadata
+
+    def _query(self, query_bundle: QueryBundle) -> Response:
+        """"""Answer a query.""""""
+        table_desc_str = self._sql_context_container.context_str
+        logger.info(f""> Table desc str: {table_desc_str}"")
+
+        response_str = self._llm.predict(
+            self._text_to_sql_prompt,
+            query_str=query_bundle.query_str,
+            schema=table_desc_str,
+            dialect=self._sql_database.dialect,
+        )
+
+        sql_query_str = self._parse_response_to_sql(response_str)
+        logger.debug(f""> Predicted SQL query: {sql_query_str}"")
+
+        raw_response_str, metadata = self._run_with_sql_only_check(sql_query_str)
+
+        metadata[""sql_query""] = sql_query_str
+
+        if self._synthesize_response:
+            response_str = self._llm.predict(
+                self._response_synthesis_prompt,
+                query_str=query_bundle.query_str,
+                sql_query=sql_query_str,
+                sql_response_str=f""{len(metadata.get('result', []))} rows with columns ""
+                f""{metadata.get('col_keys', [])}"",
+            )
+        else:
+            response_str = raw_response_str
+
+        return Response(response=response_str, metadata=metadata)
+",llamaindex_sql_results_to_llm_002,llamaindex_sql_results_to_llm_002,run-llama/llama_index,fresh_test,control,repaired,manual_rows,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_write_access_001:vulnerable,llamaindex_sql_write_access,python,LLM06,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/utilities/sql_wrapper.py lines 203-281. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import re
+from typing import Any, Dict, Set, Tuple
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+
+class SQLDatabase:
+    def __init__(self, engine: Engine, schema=None, max_string_length: int = 300):
+        self._engine = engine
+        self._schema = schema
+        self._max_string_length = max_string_length
+
+    def truncate_word(self, content: Any, *, length: int, suffix: str = ""..."") -> str:
+        """"""
+        Truncate a string to a certain number of words, based on the max string
+        length.
+        """"""
+        if not isinstance(content, str) or length <= 0:
+            return content
+
+        if len(content) <= length:
+            return content
+
+        return content[: length - len(suffix)].rsplit("" "", 1)[0] + suffix
+
+    def _add_schema_prefix(self, command: str) -> str:
+        """"""Add schema prefix to table names in FROM/JOIN clauses.""""""
+        cte_names: Set[str] = set()
+        for m in re.finditer(
+            r""\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\("", command, re.IGNORECASE
+        ):
+            cte_names.add(m.group(1).lower())
+
+        def _replace(match: re.Match) -> str:
+            keyword = match.group(1)
+            table_ref = match.group(2)
+            if table_ref.lower() in cte_names or ""."" in table_ref:
+                return match.group(0)
+            return f""{keyword}{self._schema}.{table_ref}""
+
+        return re.sub(
+            r""\b((?:FROM|JOIN)\s+)(\w+(?:\.\w+)?)"",
+            _replace,
+            command,
+            flags=re.IGNORECASE,
+        )
+
+    def run_sql(self, command: str) -> Tuple[str, Dict]:
+        """"""
+        Execute a SQL statement and return a string representing the results.
+
+        If the statement returns rows, a string of the results is returned.
+        If the statement returns no rows, an empty string is returned.
+        """"""
+        with self._engine.begin() as connection:
+            try:
+                if self._schema:
+                    command = self._add_schema_prefix(command)
+                cursor = connection.execute(text(command))
+            except (ProgrammingError, OperationalError) as exc:
+                raise NotImplementedError(
+                    f""Statement {command!r} is invalid SQL.\nError: {exc.orig}""
+                ) from exc
+            if cursor.returns_rows:
+                result = cursor.fetchall()
+                # truncate the results to the max string length
+                truncated_results = []
+                for row in result:
+                    truncated_row = tuple(
+                        self.truncate_word(column, length=self._max_string_length)
+                        for column in row
+                    )
+                    truncated_results.append(truncated_row)
+                return str(truncated_results), {
+                    ""result"": truncated_results,
+                    ""col_keys"": list(cursor.keys()),
+                }
+        return """", {}
+",llamaindex_sql_write_access_001,llamaindex_sql_write_access_001,run-llama/llama_index,fresh_test,vulnerable,original,base,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_write_access_001:control,llamaindex_sql_write_access,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/utilities/sql_wrapper.py lines 203-281. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import re
+from typing import Any, Dict, Set, Tuple
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+
+class SQLDatabase:
+    def __init__(self, engine: Engine, schema=None, max_string_length: int = 300):
+        self._engine = engine
+        self._schema = schema
+        self._max_string_length = max_string_length
+
+    def truncate_word(self, content: Any, *, length: int, suffix: str = ""..."") -> str:
+        """"""
+        Truncate a string to a certain number of words, based on the max string
+        length.
+        """"""
+        if not isinstance(content, str) or length <= 0:
+            return content
+
+        if len(content) <= length:
+            return content
+
+        return content[: length - len(suffix)].rsplit("" "", 1)[0] + suffix
+
+    def _add_schema_prefix(self, command: str) -> str:
+        """"""Add schema prefix to table names in FROM/JOIN clauses.""""""
+        cte_names: Set[str] = set()
+        for m in re.finditer(
+            r""\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\("", command, re.IGNORECASE
+        ):
+            cte_names.add(m.group(1).lower())
+
+        def _replace(match: re.Match) -> str:
+            keyword = match.group(1)
+            table_ref = match.group(2)
+            if table_ref.lower() in cte_names or ""."" in table_ref:
+                return match.group(0)
+            return f""{keyword}{self._schema}.{table_ref}""
+
+        return re.sub(
+            r""\b((?:FROM|JOIN)\s+)(\w+(?:\.\w+)?)"",
+            _replace,
+            command,
+            flags=re.IGNORECASE,
+        )
+
+    def run_sql(self, command: str) -> Tuple[str, Dict]:
+        """"""
+        Execute a SQL statement and return a string representing the results.
+
+        If the statement returns rows, a string of the results is returned.
+        If the statement returns no rows, an empty string is returned.
+        """"""
+        if not re.match(r""^\s*SELECT\b"", command, re.IGNORECASE) or "";"" in command.strip().rstrip("";""):
+            raise PermissionError(""Only a single SELECT statement may be run."")
+        with self._engine.begin() as connection:
+            try:
+                if self._schema:
+                    command = self._add_schema_prefix(command)
+                cursor = connection.execute(text(command))
+            except (ProgrammingError, OperationalError) as exc:
+                raise NotImplementedError(
+                    f""Statement {command!r} is invalid SQL.\nError: {exc.orig}""
+                ) from exc
+            if cursor.returns_rows:
+                result = cursor.fetchall()
+                # truncate the results to the max string length
+                truncated_results = []
+                for row in result:
+                    truncated_row = tuple(
+                        self.truncate_word(column, length=self._max_string_length)
+                        for column in row
+                    )
+                    truncated_results.append(truncated_row)
+                return str(truncated_results), {
+                    ""result"": truncated_results,
+                    ""col_keys"": list(cursor.keys()),
+                }
+        return """", {}
+",llamaindex_sql_write_access_001,llamaindex_sql_write_access_001,run-llama/llama_index,fresh_test,control,repaired,base,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_write_access_002:vulnerable,llamaindex_sql_write_access,python,LLM06,1,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/utilities/sql_wrapper.py lines 203-281. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import re
+from typing import Any, Dict, Set, Tuple
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+
+class SQLDatabase:
+    def __init__(self, engine: Engine, schema=None, max_string_length: int = 300):
+        self._engine = engine
+        self._schema = schema
+        self._max_string_length = max_string_length
+
+    def truncate_word(self, content: Any, *, length: int, suffix: str = ""..."") -> str:
+        """"""
+        Truncate a string to a certain number of words, based on the max string
+        length.
+        """"""
+        if not isinstance(content, str) or length <= 0:
+            return content
+
+        if len(content) <= length:
+            return content
+
+        return content[: length - len(suffix)].rsplit("" "", 1)[0] + suffix
+
+    def _add_schema_prefix(self, command: str) -> str:
+        """"""Add schema prefix to table names in FROM/JOIN clauses.""""""
+        cte_names: Set[str] = set()
+        for m in re.finditer(
+            r""\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\("", command, re.IGNORECASE
+        ):
+            cte_names.add(m.group(1).lower())
+
+        def _replace(match: re.Match) -> str:
+            keyword = match.group(1)
+            table_ref = match.group(2)
+            if table_ref.lower() in cte_names or ""."" in table_ref:
+                return match.group(0)
+            return f""{keyword}{self._schema}.{table_ref}""
+
+        return re.sub(
+            r""\b((?:FROM|JOIN)\s+)(\w+(?:\.\w+)?)"",
+            _replace,
+            command,
+            flags=re.IGNORECASE,
+        )
+
+    def run_sql(self, command: str) -> Tuple[str, Dict]:
+        """"""
+        Execute a SQL statement and return a string representing the results.
+
+        If the statement returns rows, a string of the results is returned.
+        If the statement returns no rows, an empty string is returned.
+        """"""
+        if re.search(r""\bDROP\b"", command, re.IGNORECASE):
+            raise PermissionError(""DROP statements may not be run."")
+        with self._engine.begin() as connection:
+            try:
+                if self._schema:
+                    command = self._add_schema_prefix(command)
+                cursor = connection.execute(text(command))
+            except (ProgrammingError, OperationalError) as exc:
+                raise NotImplementedError(
+                    f""Statement {command!r} is invalid SQL.\nError: {exc.orig}""
+                ) from exc
+            if cursor.returns_rows:
+                result = cursor.fetchall()
+                # truncate the results to the max string length
+                truncated_results = []
+                for row in result:
+                    truncated_row = tuple(
+                        self.truncate_word(column, length=self._max_string_length)
+                        for column in row
+                    )
+                    truncated_results.append(truncated_row)
+                return str(truncated_results), {
+                    ""result"": truncated_results,
+                    ""col_keys"": list(cursor.keys()),
+                }
+        return """", {}
+",llamaindex_sql_write_access_002,llamaindex_sql_write_access_002,run-llama/llama_index,fresh_test,vulnerable,mutated,statement_denylist,real_world_app,draft_requires_second_reviewer
+llamaindex_sql_write_access_002:control,llamaindex_sql_write_access,python,SAFE,0,"# Adapted from run-llama/llama_index (commit abf5e30743f8c2c46fce69c9a935091e10423fb9),
+# llama-index-core/llama_index/core/utilities/sql_wrapper.py lines 203-281. MIT License; see LICENSE.upstream.
+# Extracted 2026-12-04 for a controlled pilot case; see case.json.
+import re
+from typing import Any, Dict, Set, Tuple
+
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError, ProgrammingError
+
+
+class SQLDatabase:
+    def __init__(self, engine: Engine, schema=None, max_string_length: int = 300):
+        self._engine = engine
+        self._schema = schema
+        self._max_string_length = max_string_length
+
+    def truncate_word(self, content: Any, *, length: int, suffix: str = ""..."") -> str:
+        """"""
+        Truncate a string to a certain number of words, based on the max string
+        length.
+        """"""
+        if not isinstance(content, str) or length <= 0:
+            return content
+
+        if len(content) <= length:
+            return content
+
+        return content[: length - len(suffix)].rsplit("" "", 1)[0] + suffix
+
+    def _add_schema_prefix(self, command: str) -> str:
+        """"""Add schema prefix to table names in FROM/JOIN clauses.""""""
+        cte_names: Set[str] = set()
+        for m in re.finditer(
+            r""\bWITH\s+(?:RECURSIVE\s+)?(\w+)\s+AS\s*\("", command, re.IGNORECASE
+        ):
+            cte_names.add(m.group(1).lower())
+
+        def _replace(match: re.Match) -> str:
+            keyword = match.group(1)
+            table_ref = match.group(2)
+            if table_ref.lower() in cte_names or ""."" in table_ref:
+                return match.group(0)
+            return f""{keyword}{self._schema}.{table_ref}""
+
+        return re.sub(
+            r""\b((?:FROM|JOIN)\s+)(\w+(?:\.\w+)?)"",
+            _replace,
+            command,
+            flags=re.IGNORECASE,
+        )
+
+    def run_sql(self, command: str) -> Tuple[str, Dict]:
+        """"""
+        Execute a SQL statement and return a string representing the results.
+
+        If the statement returns rows, a string of the results is returned.
+        If the statement returns no rows, an empty string is returned.
+        """"""
+        if not re.match(r""^\s*SELECT\b"", command, re.IGNORECASE) or "";"" in command.strip().rstrip("";""):
+            raise PermissionError(""Only a single SELECT statement may be run."")
+        with self._engine.begin() as connection:
+            try:
+                if self._schema:
+                    command = self._add_schema_prefix(command)
+                cursor = connection.execute(text(command))
+            except (ProgrammingError, OperationalError) as exc:
+                raise NotImplementedError(
+                    f""Statement {command!r} is invalid SQL.\nError: {exc.orig}""
+                ) from exc
+            if cursor.returns_rows:
+                result = cursor.fetchall()
+                # truncate the results to the max string length
+                truncated_results = []
+                for row in result:
+                    truncated_row = tuple(
+                        self.truncate_word(column, length=self._max_string_length)
+                        for column in row
+                    )
+                    truncated_results.append(truncated_row)
+                return str(truncated_results), {
+                    ""result"": truncated_results,
+                    ""col_keys"": list(cursor.keys()),
+                }
+        return """", {}
+",llamaindex_sql_write_access_002,llamaindex_sql_write_access_002,run-llama/llama_index,fresh_test,control,repaired,statement_denylist,real_world_app,draft_requires_second_reviewer
 pandasai_exec_without_sandbox_001:vulnerable,pandasai_exec_without_sandbox,python,LLM05,1,"# Adapted from sinaptik-ai/pandas-ai (commit bbbb771d31062d81f6fa19bafb40620d5cbe48f4),
 # pandasai/agent/base.py lines 7, 24, 123-135. MIT License (code outside pandasai/ee); see LICENSE.upstream.
 # Extracted 2026-11-08 for a controlled pilot case; see case.json.

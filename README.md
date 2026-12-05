@@ -10,9 +10,12 @@ that integrates large language models. The project has three stages so far:
 3. **Improvements (step 4).** Function-level analysis, real examples in training,
    hyperparameter tuning, regularization, ensembles and a small neural network, compared on
    performance, size/speed and explainability.
+4. **New improvements and statistical analysis (Lab 6).** Data-flow features from the
+   syntax tree, a symbolic second stage, calibrated confidences, a new untouched test
+   application (LlamaIndex) and bootstrap / McNemar analysis of the results.
 
 The full write-up is in `docs/lab3_report.pdf` (sections 1-5: synthetic data; section 6:
-real application code; section 7: improvements).
+real application code; section 7: improvements; section 8: Lab 6).
 
 ## Layout
 
@@ -32,8 +35,10 @@ src/llmscan/
   features.py             comment stripping, code tokenizer, rule-hit features
   models.py               the learned models and their hyperparameter grids
   units.py                splits a file into functions, methods and assignments (step 4)
+  flow.py                 AST data-flow features and the symbolic second stage (Lab 6)
+  calibration.py          model decision + Platt-calibrated confidence (Lab 6)
   context.py              context extraction for the real-code cases
-  scan.py                 command-line scanner
+  scan.py                 the scanner: Scanner class (Python API) and command line
 experiments/
   run_experiments.py      Lab 3: tuning and choice on validation, one final test
   run_app_experiments.py  evaluation on real application code
@@ -52,8 +57,10 @@ reports/
                           improvements_part*.json, final_analysis.json, ...)
   figures/                all figures used in the report
 models/
-  scanner_model.joblib     Lab 3 model (TF-IDF + Logistic Regression); used by scan.py today
-  scanner_model_v2.joblib  step-4 model (char n-grams + Linear SVM); not yet used by scan.py
+  scanner_model.joblib     Lab 3 model (TF-IDF + Logistic Regression)
+  scanner_model_v2.joblib  step-4 model (char n-grams + Linear SVM)
+  scanner_model_v3.joblib  Lab 6 bundle used by scan.py: char n-grams + AST flow features +
+                           Linear SVM, calibrated confidence, AST second stage
 examples/
   vulnerable_app.py       small deliberately vulnerable app for the demo
 docs/
@@ -82,6 +89,15 @@ python experiments/run_c_check.py
 python experiments/run_final_analysis.py   # also scores the test applications
 python experiments/save_final_model.py
 python experiments/plot_step4.py
+
+# Lab 6 (new improvements); choices on validation, one run on the fresh test (LlamaIndex)
+python data/build_appset.py
+python experiments/pilot/check_llamaindex_cases.py   # simulated attacks (needs sqlalchemy)
+python experiments/run_lab6.py                        # about 1 minute
+python experiments/lab6_stats.py                      # bootstrap intervals, McNemar
+python experiments/save_lab6_model.py                 # model bundle used by the scanner
+python experiments/eval_scanner.py                    # the real scanner on whole files
+python -m unittest discover -s tests -v               # scanner tests
 
 # Scanner
 PYTHONPATH=src python -m llmscan.scan examples/vulnerable_app.py
@@ -123,6 +139,54 @@ data plus real functions from the validation applications (leave-one-app-out dur
 validation), and uses a stronger regularization (C = 0.03). It still misses data-leak cases
 (LLM02), and the test applications had already been used once in the earlier evaluation;
 see section 7 of the report for all limitations.
+
+### Lab 6: new improvements on an untouched application
+
+Vanna and PandasAI had been scored twice, so Lab 6 adds a new test application,
+LlamaIndex (6 pairs: LLM02, LLM05, LLM06), fixed before any Lab 6 training. Everything was
+chosen on the validation applications; the fresh test was scored once.
+
+| Model | Validation macro-F1 | Fresh test macro-F1 | Fresh pair accuracy | Fresh detection recall |
+| --- | --- | --- | --- | --- |
+| Step 4 (char SVM v2) | 0.64 | 0.33 | 0.17 (1/6) | 0.67 |
+| **Lab 6: char SVM + AST flow features + veto/confirm (chosen)** | **0.87** | **0.54** | **0.50 (3/6)** | **1.00** |
+
+95% paired-bootstrap interval of the macro-F1 gain on the fresh test: +0.21 [+0.01, +0.43];
+exact McNemar test on files p = 0.25 (3 files fixed, none broken), so the direction is
+consistent but not significant with 12 files. On Vanna + PandasAI (seen before) macro-F1
+rises 0.46 to 0.56 but pair accuracy falls 0.40 to 0.27. Calibration lowers the calibration
+error but no alarm threshold helped. LLM02 is still not recognised. Details: section 8 of
+the report, `reports/lab6/results.json`, `reports/lab6/stats.json`.
+
+## Using the scanner from the interface
+
+The scanner uses the Lab 6 model. It splits each file into functions, scores every one,
+applies the syntax-tree second stage and returns findings with line ranges, a calibrated
+confidence, the evidence and a suggested fix. The interface can call it in-process
+(`from llmscan.scan import Scanner`) or run `python -m llmscan.scan <path> --format json`.
+The JSON format and all fields are documented in [`docs/scanner_api.md`](docs/scanner_api.md).
+
+Scanned like a user's file (every function, no knowledge of where the problem is,
+`experiments/eval_scanner.py`), results are lower than in the experiments above, which
+score only the functions around the changed lines:
+
+| Whole-file scan | Vanna + PandasAI macro-F1 | LlamaIndex macro-F1 | LlamaIndex detection precision / recall |
+| --- | --- | --- | --- |
+| Step-4 model | 0.36 | 0.10 | 0.50 / 1.00 |
+| **Lab 6 scanner** | **0.53** | **0.30** | 0.50 / 1.00 |
+
+Both flag every LlamaIndex file, vulnerable or not: some other function in each file
+always looks risky. Findings should be shown as "to review", sorted by confidence.
+(These case files are excerpts with their library imports cut, so this evaluation uses
+`--all-files`; see below.)
+
+The scanner only scans files that look like LLM code: they import, call or lie inside an
+LLM or agent library (OpenAI, Anthropic, LangChain, LlamaIndex, Hugging Face, Ollama, ...),
+or name an LLM or a prompt. Other files (for example `def add(a, b): return a + b`) are
+skipped and listed in `skipped_files`, so ordinary code never fails a CI check. Use
+`--all-files` to scan everything. The model was saved with scikit-learn 1.9.1; with another
+version, run `python experiments/save_lab6_model.py` once to rebuild it and silence the
+version warning.
 
 ## Data and licenses
 

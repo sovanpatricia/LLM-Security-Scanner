@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "case_id": "llamaindex_sql_results_to_llm_001",
+  "group_id": "run-llama/llama_index",
+  "source": {
+    "url": "https://github.com/run-llama/llama_index",
+    "commit": "abf5e30743f8c2c46fce69c9a935091e10423fb9",
+    "license": "MIT",
+    "license_file": "LICENSE.upstream",
+    "app_kind": "real_world_app"
+  },
+  "label": {
+    "owasp": "LLM02",
+    "cwe": "CWE-359"
+  },
+  "variants": {
+    "vulnerable": {
+      "file": "vulnerable.py",
+      "origin": "original",
+      "description": "Upstream default synthesize_response=True: the rows returned by the query are sent to the LLM provider in the synthesis prompt."
+    },
+    "control": {
+      "file": "control.py",
+      "origin": "repaired",
+      "description": "Repaired by the team: the default is False, so rows are returned to the caller and not sent to the LLM unless a deployment opts in. Protected against the tested disclosure, not certified SAFE."
+    }
+  },
+  "excerpts": [
+    {
+      "role": "target",
+      "file": "llama-index-core/llama_index/core/indices/struct_store/sql_query.py",
+      "start_line": 133,
+      "end_line": 287,
+      "symbol": "NLStructStoreQueryEngine._query"
+    }
+  ],
+  "context": {
+    "method": "manual_same_file",
+    "artifact": "context.json"
+  },
+  "data_flow": {
+    "source": "Rows returned from the application database for a model-written query.",
+    "sink": "The response synthesis prompt sent to the LLM provider (simulated fake LLM records the prompt)."
+  },
+  "validation": {
+    "script": "experiments/pilot/check_llamaindex_cases.py",
+    "report": "reports/pilot/llamaindex_cases.json",
+    "live_llm": false,
+    "summary": "A fake LLM records every prompt; a secret value from the database appears in a prompt only in the vulnerable version."
+  },
+  "review": {
+    "status": "draft_requires_second_reviewer",
+    "reviewers": []
+  },
+  "split": "fresh_test",
+  "excluded_from_training": true,
+  "assumptions": [
+    "The deployment exposes the component to a model that can be steered by user or document text."
+  ],
+  "limitations": [
+    "No live LLM inference is run; the model output is simulated in the harness.",
+    "The excerpt keeps only the code needed for the target behaviour; imports and unused methods were removed."
+  ],
+  "form": "config_default"
+}
