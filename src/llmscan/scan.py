@@ -12,7 +12,8 @@ Python API (for the user interface or any other integration):
 
 How a file is scanned (Lab 6 pipeline):
   0. Only files that look like LLM code are scanned: they import, call or lie
-     inside an LLM/agent library, or name an LLM or a prompt (see LLM_LIBRARIES);
+     inside an LLM/agent library, or name an LLM or a prompt in an identifier (not in strings
+     or comments; see LLM_LIBRARIES);
      other files are listed in "skipped_files". --all-files /
      Scanner(all_files=True) scans every file.
   1. Python is split into functions, methods and module/class assignments
@@ -30,9 +31,12 @@ Every finding carries the line range, the confidence, how it was decided and the
 AST evidence, so the interface can explain it.
 """
 import argparse
+import ast
+import io
 import json
 import re
 import sys
+import tokenize
 from pathlib import Path
 
 import joblib
@@ -50,7 +54,8 @@ SCHEMA_VERSION = "1.1"
 
 # A file is scanned only if it looks like LLM code: it imports or requires one of these
 # LLM/agent libraries, lies inside one of them (e.g. vanna/base/base.py), calls a well-known
-# LLM API, or names an LLM or a prompt in its identifiers. Ordinary code such as
+# LLM API, or has an identifier with the word llm or prompt (llm, self.llm, submit_prompt,
+# LLMPredictor; not fullmatch, and never inside strings or comments). Ordinary code such as
 # `def add(a, b): return a + b` is skipped and never reported. Use all_files=True
 # (--all-files) to scan everything.
 LLM_LIBRARIES = (
@@ -68,7 +73,58 @@ _PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+(?:\s*
 _JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\(\s*)["']([^"']+)["']""")
 _LLM_CALL = re.compile(r"chat\.completions\.create|messages\.create|generate_content|\.completions\.create|"
                        r"bedrock-runtime|invoke_model|ChatCompletion|InferenceClient")
-_LLM_NAME = re.compile(r"llm|prompt", re.I)  # llm, self.llm, submit_prompt, LLMPredictor, system_prompt
+_LLM_WORDS = {"llm", "llms", "prompt", "prompts"}
+_JS_STRINGS_COMMENTS = re.compile(r"//[^\n]*|/\*.*?\*/|`(?:\\.|[^`\\])*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'",
+                                  re.S)
+
+
+def _words(identifier):
+    """Words of an identifier: submit_prompt -> submit, prompt; LLMPredictor -> llm, predictor."""
+    out = []
+    for part in identifier.split("_"):
+        out += re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", part)
+    return [w.lower() for w in out]
+
+
+def _python_identifiers(src):
+    """Names in the code itself (variables, attributes, arguments, definitions, imports, keywords);
+    strings and comments are ignored. Falls back to the tokenizer if the file does not parse."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        names = []
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+                if tok.type == tokenize.NAME:
+                    names.append(tok.string)
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            pass
+        return names
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            names.append(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.append(node.attr)
+        elif isinstance(node, ast.arg):
+            names.append(node.arg)
+        elif isinstance(node, ast.keyword) and node.arg:
+            names.append(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.append(node.name)
+        elif isinstance(node, ast.alias):
+            names += node.name.split(".") + ([node.asname] if node.asname else [])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names += node.module.split(".")
+    return names
+
+
+def _names_llm(src, filename):
+    if filename.endswith(".py"):
+        names = _python_identifiers(src)
+    else:
+        names = re.findall(r"[A-Za-z_$][\w$]*", _JS_STRINGS_COMMENTS.sub(" ", src))
+    return any(w in _LLM_WORDS for n in names for w in _words(n))
 
 
 def _library_matches(module):
@@ -92,7 +148,7 @@ def uses_llm(src, filename=".py"):
     else:
         if any(_library_matches(m.group(1)) for m in _JS_IMPORT.finditer(src)):
             return True
-    return bool(_LLM_CALL.search(src) or _LLM_NAME.search(src))
+    return bool(_LLM_CALL.search(src)) or _names_llm(src, filename)
 
 
 OWASP = {

@@ -115,6 +115,19 @@ class ScannerTest(unittest.TestCase):
         self.assertTrue(scanmod.uses_llm('import OpenAI from "openai";\n', 'a.ts'))
         self.assertFalse(scanmod.uses_llm(PLAIN_CODE, 'utils/math_utils.py'))
         self.assertFalse(scanmod.uses_llm('import os, json\nprint(os.getcwd())\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('name = input("Enter your name at the prompt: ")\nprint(name)\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('import re\n\ndef ok(s):\n    return re.fullmatch(r"[a-z]+", s)  # no llm here\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('const msg = "type at the prompt"; // llm\nconsole.log(msg);\n', 'a.js'))
+        self.assertTrue(scanmod.uses_llm('class Bot:\n    def ask(self, q):\n        return self.llm.complete(q)\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('def submit_prompt(p):\n    pass\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('x = LLMPredictor()\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('def broken(:\n    exec(llm.invoke(x))\n', 'a.py'))
+
+    def test_prompt_in_string_is_not_reported(self):
+        code = 'def greet():\n    name = input("Enter your name at the prompt: ")\n    print("hi", name)\n'
+        report = self.scanner.scan_source(code, 'cli.py')
+        self.assertEqual(report['findings'], [])
+        self.assertEqual(report['skipped_files'], ['cli.py'])
         self.assertTrue(self.all_files.scan_source(PLAIN_CODE, 'm.py')['summary']['files_scanned'] == 1)
 
 
