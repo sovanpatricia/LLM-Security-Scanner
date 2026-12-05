@@ -5,6 +5,7 @@
 import io
 import json
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -16,6 +17,7 @@ from llmscan.scan import Scanner  # noqa: E402
 
 CASES = ROOT / 'data/pilot/cases'
 EXAMPLE = ROOT / 'examples/vulnerable_app.py'
+PLAIN_CODE = 'def add(a, b):\n    return a + b\n'
 FINDING_KEYS = {'file', 'start_line', 'end_line', 'context_lines', 'unit', 'unit_kind', 'category', 'risk',
                 'confidence', 'decided_by', 'model_label', 'evidence', 'rules_agree', 'fix', 'snippet'}
 
@@ -28,14 +30,17 @@ class ScannerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scanner = Scanner()
+        cls.all_files = Scanner(all_files=True)  # for case excerpts whose imports were cut
 
     def test_report_schema_and_json(self):
         report = self.scanner.scan_path(EXAMPLE)
         json.dumps(report)  # serialisable
-        self.assertEqual(report['schema_version'], '1.0')
+        self.assertEqual(report['schema_version'], '1.1')
+        self.assertEqual(report['model']['path'], 'models/scanner_model_v3.joblib')
         self.assertEqual(report['model']['version'], 'lab6-v3')
         self.assertEqual(report['model']['second_stage'], 'veto_confirm')
         self.assertEqual(report['summary']['files_scanned'], 1)
+        self.assertEqual(report['summary']['files_skipped_no_llm'], 0)
         for f in report['findings']:
             self.assertEqual(set(f), FINDING_KEYS)
             self.assertLessEqual(f['start_line'], f['end_line'])
@@ -56,8 +61,8 @@ class ScannerTest(unittest.TestCase):
 
     def test_write_access_pair_is_separated(self):
         case = CASES / 'llamaindex_sql_write_access_001'
-        vuln = self.scanner.scan_source((case / 'vulnerable.py').read_text(), 'vulnerable.py')
-        ctrl = self.scanner.scan_source((case / 'control.py').read_text(), 'control.py')
+        vuln = self.all_files.scan_source((case / 'vulnerable.py').read_text(), 'vulnerable.py')
+        ctrl = self.all_files.scan_source((case / 'control.py').read_text(), 'control.py')
         self.assertEqual([f['category'] for f in unit_finding(vuln, 'SQLDatabase.run_sql')], ['LLM06'])
         self.assertEqual(unit_finding(ctrl, 'SQLDatabase.run_sql'), [])
 
@@ -82,6 +87,35 @@ class ScannerTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(scanmod.main([str(ROOT / 'does-not-exist')]), 2)
             self.assertEqual(scanmod.main([str(EXAMPLE), '--format', 'json']), 1)
+
+    def test_plain_code_is_not_reported(self):
+        report = self.scanner.scan_source(PLAIN_CODE, 'math_utils.py')
+        self.assertEqual(report['findings'], [])
+        self.assertEqual(report['summary']['files_scanned'], 0)
+        self.assertEqual(report['skipped_files'], ['math_utils.py'])
+
+    def test_cli_exit_zero_on_plain_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'math_utils.py').write_text(PLAIN_CODE)
+            (Path(d) / 'app.py').write_text(EXAMPLE.read_text())
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(scanmod.main([str(Path(d) / 'math_utils.py')]), 0)
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                self.assertEqual(scanmod.main([d, '--format', 'json']), 1)
+            report = json.loads(out.getvalue())
+            self.assertEqual(report['skipped_files'], ['math_utils.py'])
+            self.assertTrue(all(f['file'] == 'app.py' for f in report['findings']))
+
+    def test_llm_file_detection(self):
+        self.assertTrue(scanmod.uses_llm('from openai import OpenAI\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('import langchain_core.prompts as p\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('def f(llm, q):\n    return llm.invoke(q)\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm(PLAIN_CODE, 'vanna/base/base.py'))
+        self.assertTrue(scanmod.uses_llm('import OpenAI from "openai";\n', 'a.ts'))
+        self.assertFalse(scanmod.uses_llm(PLAIN_CODE, 'utils/math_utils.py'))
+        self.assertFalse(scanmod.uses_llm('import os, json\nprint(os.getcwd())\n', 'a.py'))
+        self.assertTrue(self.all_files.scan_source(PLAIN_CODE, 'm.py')['summary']['files_scanned'] == 1)
 
 
 if __name__ == '__main__':

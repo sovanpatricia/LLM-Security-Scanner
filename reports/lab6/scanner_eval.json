@@ -124,13 +124,13 @@
       "fresh_test": {
         "n_rows": 12,
         "accuracy": 0.3333333333333333,
-        "macro_f1": 0.3111111111111111,
+        "macro_f1": 0.30000000000000004,
         "detect_precision": 0.5,
         "detect_recall": 1.0,
         "detect_f1": 0.6666666666666666,
         "pair_accuracy": 0.0,
         "pairs_separated": 0.0,
-        "pairs_with_different_predictions": 0.3333333333333333
+        "pairs_with_different_predictions": 0.16666666666666666
       },
       "fresh_test_predictions": [
         {
@@ -171,7 +171,7 @@
         {
           "id": "llamaindex_sql_results_to_llm_002:control",
           "label": "SAFE",
-          "pred": "LLM02"
+          "pred": "LLM06"
         },
         {
           "id": "llamaindex_sql_write_access_001:vulnerable",

@@ -39,8 +39,8 @@ EXEC_CALLS = {'exec', 'eval', 'compile', 'system', 'popen', 'run', 'call', 'chec
               'Popen', 'execfile', 'runpy', 'run_path', 'run_module'}
 EXEC_MODULES = {'subprocess', 'os', 'runpy', 'builtins'}
 SQL_CALLS = {'execute', 'executemany', 'executescript', 'exec_driver_sql', 'run_sql', 'read_sql', 'raw'}
-PROMPT_KW = re.compile(r'prompt|messages|content|context|sql_response|question|input', re.I)
-SHARE_DEFAULT = re.compile(r'see_data|synthesize|include_rows|include_data|send_data|share|sample_rows|with_rows|'
+PROMPT_KW = re.compile(r'prompt|messages|content|context|question|input', re.I)
+SHARE_DEFAULT = re.compile(r'see_data|include_rows|include_data|send_data|share|sample_rows|with_rows|'
                            r'show_rows|return_direct', re.I)
 ROWS_CONST = re.compile(r'sample|rows|head|preview|n_rows|max_rows', re.I)
 SANDBOX = re.compile(r'sandbox|docker|container|firejail|gvisor|e2b|jail|restricted|seccomp', re.I)

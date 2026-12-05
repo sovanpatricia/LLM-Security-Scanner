@@ -2,7 +2,7 @@
 
 Command line:
     python -m llmscan.scan <file-or-folder> [--format md|json] [--min-confidence 0.0]
-                           [--model models/scanner_model_v3.joblib]
+                           [--all-files] [--model models/scanner_model_v3.joblib]
 
 Python API (for the user interface or any other integration):
     from llmscan.scan import Scanner
@@ -11,6 +11,10 @@ Python API (for the user interface or any other integration):
     report = scanner.scan_source(code, filename="app.py")
 
 How a file is scanned (Lab 6 pipeline):
+  0. Only files that look like LLM code are scanned: they import, call or lie
+     inside an LLM/agent library, or name an LLM or a prompt (see LLM_LIBRARIES);
+     other files are listed in "skipped_files". --all-files /
+     Scanner(all_files=True) scans every file.
   1. Python is split into functions, methods and module/class assignments
      (llmscan.units). Each function is scored together with the module or class
      constants it uses, as in training. TypeScript/JavaScript is split into
@@ -42,7 +46,54 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL = ROOT / "models" / "scanner_model_v3.joblib"
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx"}
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__pycache__", "site-packages", ".idea"}
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
+
+# A file is scanned only if it looks like LLM code: it imports or requires one of these
+# LLM/agent libraries, lies inside one of them (e.g. vanna/base/base.py), calls a well-known
+# LLM API, or names an LLM or a prompt in its identifiers. Ordinary code such as
+# `def add(a, b): return a + b` is skipped and never reported. Use all_files=True
+# (--all-files) to scan everything.
+LLM_LIBRARIES = (
+    "openai", "anthropic", "langchain", "langchain_core", "langchain_community", "langchain_openai",
+    "langchain_experimental", "langgraph", "llama_index", "llama_cpp", "transformers", "huggingface_hub",
+    "google.generativeai", "google.genai", "vertexai", "cohere", "mistralai", "ollama", "litellm", "groq",
+    "together", "replicate", "vllm", "guidance", "dspy", "haystack", "semantic_kernel", "autogen",
+    "crewai", "instructor", "vanna", "pandasai", "chromadb", "pinecone", "weaviate", "qdrant_client",
+    "sentence_transformers", "smolagents", "pydantic_ai",
+    # JavaScript / TypeScript packages
+    "@anthropic-ai/sdk", "ai", "@ai-sdk", "@langchain", "llamaindex", "@google/generative-ai",
+    "@mistralai", "cohere-ai", "groq-sdk",
+)
+_PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+(?:\s*,\s*[\w.]+)*))", re.M)
+_JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\(\s*)["']([^"']+)["']""")
+_LLM_CALL = re.compile(r"chat\.completions\.create|messages\.create|generate_content|\.completions\.create|"
+                       r"bedrock-runtime|invoke_model|ChatCompletion|InferenceClient")
+_LLM_NAME = re.compile(r"llm|prompt", re.I)  # llm, self.llm, submit_prompt, LLMPredictor, system_prompt
+
+
+def _library_matches(module):
+    module = module.strip()
+    for lib in LLM_LIBRARIES:
+        if module == lib or module.startswith(lib + ".") or module.startswith(lib + "/"):
+            return True
+    return False
+
+
+def uses_llm(src, filename=".py"):
+    """True if the file looks like LLM code (see LLM_LIBRARIES above)."""
+    parts = Path(filename).parts[:-1]
+    if any(_library_matches(part) for part in parts):
+        return True
+    if filename.endswith(".py"):
+        for m in _PY_IMPORT.finditer(src):
+            names = [m.group(1)] if m.group(1) else [n for n in re.split(r"\s*,\s*", m.group(2))]
+            if any(_library_matches(n) for n in names if n):
+                return True
+    else:
+        if any(_library_matches(m.group(1)) for m in _JS_IMPORT.finditer(src)):
+            return True
+    return bool(_LLM_CALL.search(src) or _LLM_NAME.search(src))
+
 
 OWASP = {
     "LLM01": "Prompt injection", "LLM02": "Sensitive information disclosure",
@@ -145,11 +196,20 @@ def code_files(target: Path):
                   if p.suffix in CODE_SUFFIXES and p.is_file() and not (set(p.parts) & SKIP_DIRS))
 
 
+def _shown_path(model_path):
+    """Model path for the report: relative to the repository when inside it, else the file name."""
+    p = Path(model_path).resolve()
+    try:
+        return p.relative_to(ROOT).as_posix()
+    except ValueError:
+        return p.name
+
+
 # ---------------------------------------------------------------- the scanner
 class Scanner:
     """Loads the model once; scan_source / scan_path return JSON-serialisable dicts."""
 
-    def __init__(self, model_path=DEFAULT_MODEL, min_confidence=0.0):
+    def __init__(self, model_path=DEFAULT_MODEL, min_confidence=0.0, all_files=False):
         loaded = joblib.load(model_path)
         if isinstance(loaded, dict):  # Lab 6 bundle
             self.model = loaded["model"]
@@ -158,8 +218,9 @@ class Scanner:
             self.version = loaded.get("version", "unknown")
         else:  # older bare pipelines (scanner_model.joblib, scanner_model_v2.joblib)
             self.model, self.stage, self.tau, self.version = loaded, None, 0.0, Path(model_path).stem
-        self.model_path = str(model_path)
+        self.model_path = _shown_path(model_path)
         self.min_confidence = float(min_confidence)
+        self.all_files = bool(all_files)
         self.classes = list(self.model.classes_)
 
     def _confidences(self, codes):
@@ -215,6 +276,8 @@ class Scanner:
 
     def scan_source(self, code, filename="<string>.py"):
         """Scan one file's source text (e.g. the editor buffer). Returns the report dict."""
+        if not (self.all_files or uses_llm(code, filename)):
+            return self.report(filename, [], 0, 0, skipped=[filename])
         findings, n_units = self._scan_text(code, filename)
         return self.report(filename, findings, 1, n_units)
 
@@ -231,31 +294,37 @@ class Scanner:
         target = Path(target).expanduser()
         if not target.exists():
             raise FileNotFoundError(f"path '{target}' does not exist")
-        findings, errors, n_units = [], [], 0
-        files = code_files(target)
-        for f in files:
+        findings, errors, skipped, n_units, n_files = [], [], [], 0, 0
+        for f in code_files(target):
             try:
                 src = f.read_text(encoding="utf-8", errors="ignore")
                 shown = str(f.relative_to(target)) if target.is_dir() else f.name
+                if not (self.all_files or uses_llm(src, shown)):
+                    skipped.append(shown)
+                    continue
+                n_files += 1
                 found, n = self._scan_text(src, shown)
                 findings += found
                 n_units += n
             except Exception as exc:  # keep scanning the other files
                 errors.append({"file": str(f), "error": f"{type(exc).__name__}: {exc}"})
-        return self.report(str(target), findings, len(files), n_units, errors)
+        return self.report(str(target), findings, n_files, n_units, errors, skipped)
 
-    def report(self, target, findings, n_files, n_units, errors=()):
+    def report(self, target, findings, n_files, n_units, errors=(), skipped=()):
         return {
             "schema_version": SCHEMA_VERSION,
             "tool": "llmscan",
             "model": {"version": self.version, "path": self.model_path, "second_stage": self.stage,
-                      "threshold": self.tau, "min_confidence": self.min_confidence},
+                      "threshold": self.tau, "min_confidence": self.min_confidence,
+                      "all_files": self.all_files},
             "target": target,
-            "summary": {"files_scanned": n_files, "units_scanned": n_units, "findings": len(findings),
+            "summary": {"files_scanned": n_files, "files_skipped_no_llm": len(skipped),
+                        "units_scanned": n_units, "findings": len(findings),
                         "by_category": {c: sum(f["category"] == c for f in findings)
                                         for c in OWASP if any(f["category"] == c for f in findings)}},
             "findings": findings,
             "scorecard": scorecard(findings),
+            "skipped_files": list(skipped),
             "errors": list(errors),
         }
 
@@ -272,7 +341,8 @@ def scan(target, model_path=DEFAULT_MODEL):
 def to_markdown(report):
     out = ["# LLM security scan", "",
            f"Model `{report['model']['version']}`, {report['summary']['files_scanned']} files, "
-           f"{report['summary']['units_scanned']} functions scanned, {report['summary']['findings']} findings.", "",
+           f"{report['summary']['units_scanned']} functions scanned, {report['summary']['findings']} findings "
+           f"({report['summary']['files_skipped_no_llm']} files skipped: no LLM library used).", "",
            "| File:lines | OWASP | Confidence | Decided by | Evidence | Suggested fix |",
            "| --- | --- | --- | --- | --- | --- |"]
     for f in report["findings"]:
@@ -293,6 +363,8 @@ def main(argv=None):
     ap.add_argument("--model", default=str(DEFAULT_MODEL))
     ap.add_argument("--min-confidence", type=float, default=0.0,
                     help="hide findings whose calibrated confidence is below this value")
+    ap.add_argument("--all-files", action="store_true",
+                    help="also scan files that do not import or call an LLM library (skipped by default)")
     a = ap.parse_args(argv)
     target = Path(a.target).expanduser()
     if not target.exists():
@@ -300,7 +372,7 @@ def main(argv=None):
         return 2
     if not code_files(target):
         print(f"Warning: no Python/TypeScript/JavaScript files found in '{a.target}'", file=sys.stderr)
-    report = Scanner(Path(a.model), a.min_confidence).scan_path(target)
+    report = Scanner(Path(a.model), a.min_confidence, a.all_files).scan_path(target)
     if a.format == "json":
         print(json.dumps(report, indent=2))
     else:

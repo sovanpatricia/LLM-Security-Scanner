@@ -40,7 +40,9 @@ def main():
     out = {'method': __doc__.strip(), 'models': {}}
     for name, path in MODELS.items():
         try:
-            scanner = Scanner(path)
+            # The case files are excerpts whose library imports were cut, so the LLM-file
+            # gate of the scanner is switched off here (all_files=True).
+            scanner = Scanner(path, all_files=True)
         except Exception as exc:
             out['models'][name] = {'error': f'{type(exc).__name__}: {exc}'}
             print(name, 'could not be loaded:', exc)

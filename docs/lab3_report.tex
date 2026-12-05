@@ -81,7 +81,7 @@ In Lab 6 (Section~\ref{sec:lab6}) we added data-flow features from the syntax tr
 symbolic second stage that checks for the protection of each category, and calibrated
 confidences, and tested the result once on a new, untouched application (LlamaIndex, 6
 pairs). Macro-F1 rose from 0.33 to 0.54 and pair accuracy from 1/6 to 3/6, but with so few
-pairs the gain is not statistically significant (exact McNemar =0.25$), and data leaks
+pairs the gain is not statistically significant (exact McNemar $p=0.25$), and data leaks
 (LLM02) are still not recognised.
 
 % =================================================================== 1
@@ -1361,16 +1361,18 @@ rule decided it, the syntax-tree evidence in plain words and a suggested fix. Th
 longer skips functions without LLM-related words. The interface can call the
 \code{Scanner} class in-process or run the command line with JSON output; the format is
 documented in \code{docs/scanner\_api.md}, and \code{tests/test\_scanner.py} checks it
-(9 tests). The model bundle (\code{models/scanner\_model\_v3.joblib}) is rebuilt by
+(12 tests). The model bundle (\code{models/scanner\_model\_v3.joblib}) is rebuilt by
 \code{experiments/save\_lab6\_model.py}; its decisions are identical to the chosen model's.
 
 \textbf{Scanning whole files.} The experiments above score only the functions around the
 lines where the two files of a pair differ. A real scan scores every function, so other
 functions can raise alarms. Scanning the application files like a user would
 (\code{experiments/eval\_scanner.py}), macro-F1 is 0.53 on Vanna + PandasAI (step-4 model
-0.36) and 0.31 on LlamaIndex (step-4 model 0.10), and both scanners flag every LlamaIndex
+0.36) and 0.30 on LlamaIndex (step-4 model 0.10), and both scanners flag every LlamaIndex
 file, vulnerable or not (detection precision 0.50). In the tool, findings must therefore be
 presented as code to review, sorted by confidence, not as proven vulnerabilities.
+(These case files are excerpts whose library imports were cut, so this evaluation turns off
+the LLM-file filter described below.)
 
 \subsection{Limitations of Lab 6}
 
@@ -1427,8 +1429,12 @@ assignments, scores every function together with the constants it uses, applies 
 syntax-tree second stage, and splits TypeScript into top-level declarations. It prints a
 Markdown or JSON report with file, line range, OWASP category, calibrated confidence, who
 decided (model or syntax-tree rule), the evidence and a suggested fix, plus a PASS/FAIL
-scorecard per category. It exits with code 1 when it finds something and code 2 when the
-path does not exist, so it can block a CI job. On the demo app
+scorecard per category. It scans only files that look like LLM code: files that import,
+call or lie inside an LLM or agent library (OpenAI, LangChain, LlamaIndex, ...), or that name
+an LLM or a prompt. Other files, such as \code{def add(a, b): return a + b}, are skipped and
+listed in the report, so ordinary code never raises an alarm; \code{-{}-all-files} turns this
+off. It exits with code 1 when it finds something and code 2 when the path does not exist, so
+it can block a CI job. On the demo app
 \code{examples/vulnerable\_app.py} it reports the shell command built by the model (LLM05,
 with the evidence ``model-written text reaches exec/eval/subprocess'') and the
 \code{chat} endpoint together with the system prompt holding a password (LLM07; LLM01 would

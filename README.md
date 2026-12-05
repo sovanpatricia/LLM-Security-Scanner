@@ -173,10 +173,20 @@ score only the functions around the changed lines:
 | Whole-file scan | Vanna + PandasAI macro-F1 | LlamaIndex macro-F1 | LlamaIndex detection precision / recall |
 | --- | --- | --- | --- |
 | Step-4 model | 0.36 | 0.10 | 0.50 / 1.00 |
-| **Lab 6 scanner** | **0.53** | **0.31** | 0.50 / 1.00 |
+| **Lab 6 scanner** | **0.53** | **0.30** | 0.50 / 1.00 |
 
 Both flag every LlamaIndex file, vulnerable or not: some other function in each file
 always looks risky. Findings should be shown as "to review", sorted by confidence.
+(These case files are excerpts with their library imports cut, so this evaluation uses
+`--all-files`; see below.)
+
+The scanner only scans files that look like LLM code: they import, call or lie inside an
+LLM or agent library (OpenAI, Anthropic, LangChain, LlamaIndex, Hugging Face, Ollama, ...),
+or name an LLM or a prompt. Other files (for example `def add(a, b): return a + b`) are
+skipped and listed in `skipped_files`, so ordinary code never fails a CI check. Use
+`--all-files` to scan everything. The model was saved with scikit-learn 1.9.1; with another
+version, run `python experiments/save_lab6_model.py` once to rebuild it and silence the
+version warning.
 
 ## Data and licenses
 
