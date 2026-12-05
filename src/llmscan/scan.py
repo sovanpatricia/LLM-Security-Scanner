@@ -72,7 +72,8 @@ LLM_LIBRARIES = (
 _PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+(?:\s*,\s*[\w.]+)*))", re.M)
 _JS_IMPORT = re.compile(r"""(?:from\s+|require\(\s*|import\(\s*)["']([^"']+)["']""")
 _LLM_CALL = re.compile(r"chat\.completions\.create|messages\.create|generate_content|\.completions\.create|"
-                       r"bedrock-runtime|invoke_model|ChatCompletion|InferenceClient")
+                       r"invoke_model|ChatCompletion|InferenceClient")
+_LLM_SERVICE = re.compile(r"""["'][^"'\n]*bedrock-runtime[^"'\n]*["']""")  # boto3.client("bedrock-runtime")
 _LLM_WORDS = {"llm", "llms", "prompt", "prompts"}
 _JS_STRINGS_COMMENTS = re.compile(r"//[^\n]*|/\*.*?\*/|`(?:\\.|[^`\\])*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'",
                                   re.S)
@@ -119,6 +120,45 @@ def _python_identifiers(src):
     return names
 
 
+def _blank_spans(src, spans):
+    lines = src.splitlines(keepends=True)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    chars = list(src)
+    for (r1, c1), (r2, c2) in spans:
+        for i in range(starts[r1 - 1] + c1, starts[r2 - 1] + c2):
+            if chars[i] != "\n":
+                chars[i] = " "
+    return "".join(chars)
+
+
+def _python_code_only(src):
+    """The source with comments and string contents blanked, so `# call generate_content
+    later` or a docstring never counts. Falls back to dropping # comments line by line."""
+    skip = {tokenize.COMMENT, tokenize.STRING}
+    skip |= {getattr(tokenize, n) for n in ("FSTRING_MIDDLE",) if hasattr(tokenize, n)}
+    try:
+        spans = [(tok.start, tok.end) for tok in tokenize.generate_tokens(io.StringIO(src).readline)
+                 if tok.type in skip]
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return re.sub(r"#[^\n]*", " ", src)
+    try:
+        return _blank_spans(src, spans)
+    except IndexError:
+        return re.sub(r"#[^\n]*", " ", src)
+
+
+def _calls_llm_api(src, filename):
+    """A well-known LLM API is called in the code itself (not in a comment or a string)."""
+    code = _python_code_only(src) if filename.endswith(".py") else _JS_STRINGS_COMMENTS.sub(" ", src)
+    if _LLM_CALL.search(code):
+        return True
+    no_comments = (re.sub(r"#[^\n]*", " ", src) if filename.endswith(".py")
+                   else re.sub(r"//[^\n]*|/\*.*?\*/", " ", src, flags=re.S))
+    return bool(_LLM_SERVICE.search(no_comments))
+
+
 def _names_llm(src, filename):
     if filename.endswith(".py"):
         names = _python_identifiers(src)
@@ -148,7 +188,7 @@ def uses_llm(src, filename=".py"):
     else:
         if any(_library_matches(m.group(1)) for m in _JS_IMPORT.finditer(src)):
             return True
-    return bool(_LLM_CALL.search(src)) or _names_llm(src, filename)
+    return _calls_llm_api(src, filename) or _names_llm(src, filename)
 
 
 OWASP = {

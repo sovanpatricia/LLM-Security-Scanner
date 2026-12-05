@@ -121,6 +121,12 @@ class ScannerTest(unittest.TestCase):
         self.assertTrue(scanmod.uses_llm('class Bot:\n    def ask(self, q):\n        return self.llm.complete(q)\n', 'a.py'))
         self.assertTrue(scanmod.uses_llm('def submit_prompt(p):\n    pass\n', 'a.py'))
         self.assertTrue(scanmod.uses_llm('x = LLMPredictor()\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('# call generate_content later\nx = 1\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('def f():\n    \"\"\"Wraps chat.completions.create.\"\"\"\n    return 1\n', 'a.py'))
+        self.assertFalse(scanmod.uses_llm('// call generate_content later\nconst x = 1;\n', 'a.js'))
+        self.assertTrue(scanmod.uses_llm('def f(model, q):\n    return model.generate_content(q)\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('import boto3\nc = boto3.client("bedrock-runtime")\n', 'a.py'))
+        self.assertTrue(scanmod.uses_llm('const r = await client.chat.completions.create({});\n', 'a.js'))
         self.assertTrue(scanmod.uses_llm('def broken(:\n    exec(llm.invoke(x))\n', 'a.py'))
 
     def test_prompt_in_string_is_not_reported(self):
