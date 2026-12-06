@@ -28,6 +28,8 @@ code/     everything else: data, source code, experiments, models, results, test
 - `report/lab3_report.tex`, `report/lab3_report.pdf`: the full lab-by-lab report
   (sections 1-5: synthetic data; section 6: real application code; section 7:
   improvements; section 8: Lab 6). Kept unchanged apart from the figure paths.
+- `report/step5_report.tex`, `report/step5_report.pdf`: what was done for step 5,
+  requirement by requirement (improvements, integration, video, results, slides).
 - `report/figures/`: copies of the figures from `code/reports/figures/` used by the
   reports, so the `report/` folder compiles on its own (`pdflatex`, twice).
 
