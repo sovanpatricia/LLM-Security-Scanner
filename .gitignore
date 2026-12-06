@@ -2,3 +2,13 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.toc
+report/*.lof
+report/*.lot
+report/*.loa
+report/*.out
+report/*.synctex.gz
