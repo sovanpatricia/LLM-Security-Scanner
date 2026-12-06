@@ -14,10 +14,24 @@ that integrates large language models. The project has three stages so far:
    syntax tree, a symbolic second stage, calibrated confidences, a new untouched test
    application (LlamaIndex) and bootstrap / McNemar analysis of the results.
 
-The full write-up is in `docs/lab3_report.pdf` (sections 1-5: synthetic data; section 6:
-real application code; section 7: improvements; section 8: Lab 6).
+## Repository structure
 
-## Layout
+The repository has two main folders:
+
+```
+report/   the reports (LaTeX sources, PDFs and the figures they use)
+code/     everything else: data, source code, experiments, models, results, tests
+```
+
+- `report/MIRPR_report.tex`: the condensed final report, following the course template
+  (title page, abstract, contents; approach X + Y + Z; comparative results table).
+- `report/lab3_report.tex`, `report/lab3_report.pdf`: the full lab-by-lab report
+  (sections 1-5: synthetic data; section 6: real application code; section 7:
+  improvements; section 8: Lab 6). Kept unchanged apart from the figure paths.
+- `report/figures/`: copies of the figures from `code/reports/figures/` used by the
+  reports, so the `report/` folder compiles on its own (`pdflatex`, twice).
+
+## Layout of `code/`
 
 ```
 data/
@@ -55,7 +69,7 @@ reports/
   results.json, eda.json  Lab 3 results
   pilot/                  real-code and step-4 results (app_results.json,
                           improvements_part*.json, final_analysis.json, ...)
-  figures/                all figures used in the report
+  figures/                all figures (copies used by the report are in ../report/figures)
 models/
   scanner_model.joblib     Lab 3 model (TF-IDF + Logistic Regression)
   scanner_model_v2.joblib  step-4 model (char n-grams + Linear SVM)
@@ -64,13 +78,18 @@ models/
 examples/
   vulnerable_app.py       small deliberately vulnerable app for the demo
 docs/
-  lab3_report.tex, lab3_report.pdf
+  scanner_api.md          JSON format of the scanner, for the interface team
   meetings/               meeting minutes
+tests/
+  test_scanner.py         scanner tests
 ```
 
 ## Run
 
+All commands run from the `code/` folder:
+
 ```bash
+cd code
 pip install -r requirements.txt
 
 # Lab 3 (synthetic data)
@@ -104,7 +123,7 @@ PYTHONPATH=src python -m llmscan.scan examples/vulnerable_app.py
 PYTHONPATH=src python -m llmscan.scan path/to/your/repo --format json
 ```
 
-All scripts run from the repository root, use fixed seeds and finish in seconds to a few
+All scripts run from the `code/` folder, use fixed seeds and finish in seconds to a few
 minutes on a laptop CPU. The scanner exits with code 1 when it reports findings, so it can
 fail a CI job.
 
@@ -138,7 +157,7 @@ The step-4 model reads single functions instead of whole files, is trained on th
 data plus real functions from the validation applications (leave-one-app-out during
 validation), and uses a stronger regularization (C = 0.03). It still misses data-leak cases
 (LLM02), and the test applications had already been used once in the earlier evaluation;
-see section 7 of the report for all limitations.
+see section 7 of `report/lab3_report.pdf` for all limitations.
 
 ### Lab 6: new improvements on an untouched application
 
@@ -156,7 +175,7 @@ exact McNemar test on files p = 0.25 (3 files fixed, none broken), so the direct
 consistent but not significant with 12 files. On Vanna + PandasAI (seen before) macro-F1
 rises 0.46 to 0.56 but pair accuracy falls 0.40 to 0.27. Calibration lowers the calibration
 error but no alarm threshold helped. LLM02 is still not recognised. Details: section 8 of
-the report, `reports/lab6/results.json`, `reports/lab6/stats.json`.
+`report/lab3_report.pdf`, `code/reports/lab6/results.json`, `code/reports/lab6/stats.json`.
 
 ## Using the scanner from the interface
 
@@ -164,7 +183,7 @@ The scanner uses the Lab 6 model. It splits each file into functions, scores eve
 applies the syntax-tree second stage and returns findings with line ranges, a calibrated
 confidence, the evidence and a suggested fix. The interface can call it in-process
 (`from llmscan.scan import Scanner`) or run `python -m llmscan.scan <path> --format json`.
-The JSON format and all fields are documented in [`docs/scanner_api.md`](docs/scanner_api.md).
+The JSON format and all fields are documented in [`code/docs/scanner_api.md`](code/docs/scanner_api.md).
 
 Scanned like a user's file (every function, no knowledge of where the problem is,
 `experiments/eval_scanner.py`), results are lower than in the experiments above, which
