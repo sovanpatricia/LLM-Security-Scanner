@@ -500,6 +500,15 @@ LLM analysis.}
 \label{fig:dash}
 \end{figure}
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/pr_check_summary.png}
+\caption{The bot's comment on the same pull request: PromptGuard blocks the merge because
+of its own critical finding, while our scanner (``Static scanner'') checked the LLM file and
+added three findings in report-only mode.}
+\label{fig:prcheck}
+\end{figure}
+
 \section{Testing of the codebase}
 \label{section:appTesting}
 
@@ -517,7 +526,7 @@ small customer-support agent with deliberate mistakes (secrets in the system pro
 command and SQL written by the model, refunds without approval). Our scanner checked the
 file and added three findings, system prompt leakage (LLM07), improper output handling
 (LLM05) and excessive agency (LLM06), shown in the bot's comment and the dashboard next to
-PromptGuard's own findings. A recording of the flow is available at
+PromptGuard's own findings (Figures~\ref{fig:dash} and~\ref{fig:prcheck}). A recording of the flow is available at
 \url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}.
 
 \section{Numerical validation}
