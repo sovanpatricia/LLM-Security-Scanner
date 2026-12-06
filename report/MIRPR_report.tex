@@ -464,8 +464,8 @@ discussed in Section~\ref{section:discussion}.
 \label{section:appDesign}
 
 \textbf{Use cases.} A developer scans a project before a review; a CI job scans every pull
-request and fails when a new finding appears; a user interface (built by another team)
-shows the findings next to the code. \textbf{Components.} A unit splitter, a feature
+request and fails when a new finding appears; a security dashboard (PromptGuard, built by
+another team) shows the findings of every pull request. \textbf{Components.} A unit splitter, a feature
 extractor (n-grams and syntax-tree features), the trained model with its calibrated
 confidence, the second stage, and a reporter that writes Markdown for people or JSON for
 programs. The model, its hyperparameters and the second-stage mode are stored together in
@@ -482,6 +482,24 @@ millisecond on a laptop CPU, so a project of a few thousand functions is scanned
 seconds. The scanner never runs the code it scans. The code is available at
 \url{https://github.com/sovanpatricia/LLM-Security-Scanner}.
 
+\textbf{Integration into PromptGuard.} The scanner is integrated into \emph{PromptGuard},
+the application built by our colleagues from the PPI course: a GitHub Action (``LLM
+Security Guardian'') that analyses every new pull request with an LLM, and a dashboard for
+a head of security. On every pull request the Action also runs our scanner on the changed
+files and adds its findings, marked ``(static scanner)'', to the bot's comment and to the
+dashboard, with the OWASP category, file, line and our evidence. Our findings only report
+and never block the merge, because the scanner still produces false alarms; the merge is
+blocked by PromptGuard's own critical findings (Figure~\ref{fig:dash}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/integration_dashboard.png}
+\caption{Findings of a demonstration pull request in the PromptGuard dashboard. The three
+findings marked ``(static scanner)'' come from our model; the others from PromptGuard's
+LLM analysis.}
+\label{fig:dash}
+\end{figure}
+
 \section{Testing of the codebase}
 \label{section:appTesting}
 
@@ -493,6 +511,14 @@ not trigger a scan. Separately, every vulnerable/repaired pair in the dataset ha
 simulated attack (for example, a fake model answer that writes a marker file, or issues a
 \code{DELETE}) which must succeed on the vulnerable file and fail on the repaired one,
 while normal use works on both; no live LLM is called.
+
+\textbf{Integration test.} A demonstration pull request in PromptGuard's repository adds a
+small customer-support agent with deliberate mistakes (secrets in the system prompt, a shell
+command and SQL written by the model, refunds without approval). Our scanner checked the
+file and added three findings, system prompt leakage (LLM07), improper output handling
+(LLM05) and excessive agency (LLM06), shown in the bot's comment and the dashboard next to
+PromptGuard's own findings. A recording of the flow is available at
+\url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}.
 
 \section{Numerical validation}
 \label{section:numericalValidation}
@@ -758,7 +784,9 @@ raised macro-F1 from 0.33 to 0.54 and pair accuracy from 1/6 to 3/6 over X alone
 direction is consistent across test sets for macro-F1, but the samples are too small for
 statistical significance. The most important lesson is that a learned model on code text
 recognises the topic of a function, while the presence of a protection is better checked
-symbolically; combining the two is what separates vulnerable from repaired code.
+symbolically; combining the two is what separates vulnerable from repaired code. The scanner
+is integrated into PromptGuard, the pull-request checker and dashboard of our PPI colleagues,
+where it adds its findings to every pull request without blocking the merge.
 
 \textbf{Future work}, one item per shortcoming:
 \begin{itemize}

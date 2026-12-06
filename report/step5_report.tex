@@ -57,8 +57,8 @@ lab-by-lab report (\code{lab3\_report.pdf}, section 8) has every detail of this 
 Requirement & Status & Where \\
 \midrule
 1. Improvements / optimisations of the AI models & \done & Section~\ref{sec:improve} \\
-2. Integrate and test the best model in the application & \inprogress & Section~\ref{sec:integrate}: our scanner is done and tested; the integration into the PPI team's application is still to be confirmed \\
-3. Short video (1--2 minutes) & \todo & Section~\ref{sec:video} \\
+2. Integrate and test the best model in the application & \done & Section~\ref{sec:integrate}: the scanner runs in the PPI team's application (PromptGuard): GitHub Action on pull requests and dashboard \\
+3. Short video (1--2 minutes) & \inprogress & Section~\ref{sec:video}: a demonstration of the integration is recorded; the short presentation video is still to do \\
 4. Document and analyse the new results & \done & Section~\ref{sec:results} \\
 5. Draft slides for the final presentation & \todo & Section~\ref{sec:slides} \\
 \bottomrule
@@ -143,19 +143,55 @@ versions flag every file, including the repaired ones, so findings must be prese
 to review. Test: Vanna and PandasAI; fresh test: LlamaIndex.}
 \end{table}
 
-\textbf{Integration into the PPI team's application.} \inprogress. The colleagues from
-the PPI course built a GitHub Action that runs on every new pull request and a dashboard
-for a head of security. The plan is that their Action runs our scanner on the files changed
-in a pull request and passes its JSON report to the dashboard. Because the scanner still
-produces false alarms, we recommend that the Action first \emph{reports} the findings (a
-comment on the pull request and the dashboard) instead of blocking the merge.
-\textit{To be updated with the status of the pull request in their repository.}
+\textbf{Integration into the PPI team's application.} \done. The colleagues from the PPI
+course built \emph{PromptGuard}, an OWASP LLM checker for GitHub repositories: a GitHub
+Action (``LLM Security Guardian'') that analyses every new pull request with an LLM, and a
+dashboard for a head of security. Our scanner was added to it as a \emph{static scanner}
+next to their LLM analysis:
+\begin{itemize}
+  \item on every pull request, the Action runs our scanner (model version \code{lab6-v3}) on
+        the changed files and adds its findings to the bot's comment and to the dashboard,
+        marked ``(static scanner)'';
+  \item our findings only \emph{report}: they never block the merge, because the scanner
+        still produces false alarms; the merge is blocked by PromptGuard's own critical
+        findings;
+  \item the dashboard shows each finding with its OWASP category, file and line, our evidence
+        (for example ``the database connection is writable; model-written SQL runs with no
+        read-only mode or SELECT allowlist'') and a remediation.
+\end{itemize}
+
+\textbf{Test.} We opened a demonstration pull request in their repository with a small
+customer-support agent that contains deliberate mistakes (secrets in the system prompt, a
+shell command written by the model, SQL written by the model, refunds without approval).
+The Action analysed the file in 61.5 s. Our scanner checked the one LLM file and added
+3 findings: system prompt leakage in \code{answer\_customer} (LLM07), improper output
+handling in \code{run\_diagnostics} (LLM05) and excessive agency in
+\code{handle\_refund\_request} (LLM06), all shown in the dashboard next to PromptGuard's own
+findings (Figures~\ref{fig:pr} and \ref{fig:dash}). The pull request was made only for the
+demonstration and is not merged. A recording of the whole flow is available at
+\url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/integration_pr_comment.png}
+\caption{The PromptGuard bot comment on the demonstration pull request. The last line is our
+scanner: one LLM file checked, three findings added, reporting only.}
+\label{fig:pr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/integration_dashboard.png}
+\caption{Findings of the demonstration pull request in the PromptGuard dashboard. The three
+findings marked ``(static scanner)'' come from our model.}
+\label{fig:dash}
+\end{figure}
 
 % ======================================================================
 \section{Video}
 \label{sec:video}
 
-\todo. Planned content (1--2 minutes, visual, for potential users):
+\inprogress. A screen recording of the integration (2 min 41 s) shows the scanner on the demonstration application, the pull request with the bot's comment and the findings in the dashboard: \url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}. The short video for potential users (1--2 minutes, visual) is still to do. Planned content:
 \begin{enumerate}
   \item The problem: an LLM application that runs the model's answer with \code{exec}, and
         what an attacker can do with it (10--15 s).
