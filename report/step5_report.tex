@@ -58,7 +58,7 @@ Requirement & Status & Where \\
 \midrule
 1. Improvements / optimisations of the AI models & \done & Section~\ref{sec:improve} \\
 2. Integrate and test the best model in the application & \done & Section~\ref{sec:integrate}: the scanner runs in the PPI team's application (PromptGuard): GitHub Action on pull requests and dashboard \\
-3. Short video (1--2 minutes) & \inprogress & Section~\ref{sec:video}: a demonstration of the integration is recorded; the short presentation video is still to do \\
+3. Short video (1--2 minutes) & \done & Section~\ref{sec:video}: a recording of the scanner and of its integration into PromptGuard \\
 4. Document and analyse the new results & \done & Section~\ref{sec:results} \\
 5. Draft slides for the final presentation & \todo & Section~\ref{sec:slides} \\
 \bottomrule
@@ -191,14 +191,15 @@ findings marked ``(static scanner)'' come from our model.}
 \section{Video}
 \label{sec:video}
 
-\inprogress. A screen recording of the integration (2 min 41 s) shows the scanner on the demonstration application, the pull request with the bot's comment and the findings in the dashboard: \url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}. The short video for potential users (1--2 minutes, visual) is still to do. Planned content:
+\done. The video (2 min 41 s) is available at \url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}. It shows:
 \begin{enumerate}
-  \item The problem: an LLM application that runs the model's answer with \code{exec}, and
-        what an attacker can do with it (10--15 s).
-  \item The solution: a pull request is opened, the scanner runs, the vulnerable function
-        is marked with its OWASP category and the evidence (30--40 s).
-  \item The results: before/after the improvements, pairs recognised, false alarms
-        (20--30 s).
+  \item \textbf{The problem and our solution:} the scanner run on a small demonstration
+        application with planted weaknesses, and its report with the OWASP category,
+        confidence, evidence and suggested fix for each finding; then the same application
+        after the fixes.
+  \item \textbf{The integration:} a pull request in PromptGuard's repository, the bot's
+        comment with our scanner's findings in report-only mode, and the findings in the
+        PromptGuard dashboard.
 \end{enumerate}
 
 % ======================================================================
