@@ -104,7 +104,7 @@ def main():
             },
             'scanner_eligible_units': len(list(iter_units(path))),
             'scanner_findings': [dict(finding, file=Path(finding['file']).as_posix())
-                                 for finding in scan(path)]
+                                 for finding in scan(path, all_files=True)]
         }
     out = ROOT / 'reports/pilot/sensitive_case.json'
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -12,3 +12,6 @@ report/*.lot
 report/*.loa
 report/*.out
 report/*.synctex.gz
+
+# Editor settings
+.idea/

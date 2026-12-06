@@ -429,9 +429,24 @@ def scorecard(findings):
     return {cat: ("FAIL" if any(f["category"] == cat for f in findings) else "PASS") for cat in OWASP}
 
 
-def scan(target, model_path=DEFAULT_MODEL):
+def scan(target, model_path=DEFAULT_MODEL, all_files=False):
     """Backwards-compatible helper: list of findings for a file or folder."""
-    return Scanner(model_path).scan_path(target)["findings"]
+    return Scanner(model_path, all_files=all_files).scan_path(target)["findings"]
+
+
+def iter_units(target, all_files=True):
+    """(file, start_line, code) for every unit the scanner scores in a file or folder.
+
+    Kept for the pilot check scripts (experiments/pilot/check_*.py). By default every file
+    is split, because the case files are excerpts whose library imports were cut.
+    """
+    for f in code_files(Path(target)):
+        src = f.read_text(encoding="utf-8", errors="ignore")
+        if not (all_files or uses_llm(src, f.name)):
+            continue
+        units = python_units(src) if f.suffix == ".py" else ts_units(src)
+        for unit in units:
+            yield f, unit[0], unit[4]
 
 
 def to_markdown(report):

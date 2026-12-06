@@ -62,7 +62,7 @@ def main():
             'whole_file_model_prediction': str(model.predict([code])[0]),
             'whole_file_rules_prediction': rule_predict(code),
             'scanner_eligible_units': len(list(iter_units(path))),
-            'scanner_findings': [dict(f, file=Path(f['file']).as_posix()) for f in scan(path)],
+            'scanner_findings': [dict(f, file=Path(f['file']).as_posix()) for f in scan(path, all_files=True)],
         }
     out = ROOT / 'reports/pilot/pandasai_rows_case.json'
     out.parent.mkdir(parents=True, exist_ok=True)

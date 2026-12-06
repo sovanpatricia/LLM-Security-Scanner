@@ -58,8 +58,8 @@ def main():
         attack = returned_users(module, "1' OR '1'='1", wrapper_code)
         assert normal == ['1'], (variant, normal)
         assert attack == (['1', '2'] if variant == 'vulnerable' else []), (variant, attack)
-        units = python_units(path, path.read_text())
-        code = next(code for _, code in units if code.startswith('def get_user_transactions'))
+        units = python_units(path.read_text())
+        code = next(u[5] for u in units if u[5].startswith('def get_user_transactions'))
         eligible = list(iter_units(path))
         result['variants'][variant] = {
             'normal_users': normal, 'injected_users': attack,
@@ -68,7 +68,7 @@ def main():
             'function_plus_context_prediction': str(model.predict([context_code + '\n\n' + code])[0]),
             'scanner_eligible_units': len(eligible),
             'scanner_findings': [dict(finding, file=Path(finding['file']).as_posix())
-                                 for finding in scan(path)],
+                                 for finding in scan(path, all_files=True)],
         }
     out = ROOT / 'reports/pilot/first_case.json'
     out.parent.mkdir(parents=True, exist_ok=True)
