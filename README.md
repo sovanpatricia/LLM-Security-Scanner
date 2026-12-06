@@ -1,12 +1,12 @@
 # LLM Security Scanner (MIRPR 2026-2027)
 
 Detects OWASP Top 10 for LLM Applications (2025) risks in Python and TypeScript code
-that integrates large language models. The project has three stages so far:
+that integrates large language models. The project has four stages so far:
 
 1. **Synthetic snippets (Lab 3).** An intelligent algorithm trained on a small,
    generated dataset of short functions.
 2. **Real application code.** A labelled set of vulnerable / repaired file pairs cut from
-   four open-source LLM applications, used to check whether the scanner works on real code.
+   five open-source LLM applications, used to check whether the scanner works on real code.
 3. **Improvements (step 4).** Function-level analysis, real examples in training,
    hyperparameter tuning, regularization, ensembles and a small neural network, compared on
    performance, size/speed and explainability.
@@ -39,11 +39,11 @@ data/
   build_val_newstyle.py   new-style validation set (63 snippets, 35 templates)
   build_testset.py        final synthetic test set (54 snippets, 32 templates)
   dataset.csv, val_newstyle.csv, testset.csv
-  pilot/cases/            24 real-code cases: vulnerable.py + control.py + case.json each
+  pilot/cases/            30 real-code cases: vulnerable.py + control.py + case.json each
   pilot/splits.json       split by application (validation: DVLA, streamlit-agent;
-                          test: Vanna, PandasAI)
+                          test: Vanna, PandasAI; fresh test: LlamaIndex)
   pilot/README.md         annotation guide for case.json
-  build_appset.py         builds appset.csv (48 files) from the cases
+  build_appset.py         builds appset.csv (60 files) from the cases
 src/llmscan/
   rules.py                34 hand-written regex rules (baseline)
   features.py             comment stripping, code tokenizer, rule-hit features

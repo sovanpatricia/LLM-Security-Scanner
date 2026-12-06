@@ -63,6 +63,7 @@ citecolor=green,
 \definecolor{accent}{HTML}{2B6FD6}
 \definecolor{codebg}{HTML}{F5F5F2}
 \definecolor{grey}{HTML}{6E6E6E}
+\definecolor{muted}{HTML}{BDBDB0}
 \captionsetup{font=small,labelfont=bf}
 \renewcommand{\arraystretch}{1.2}
 
@@ -496,6 +497,33 @@ while normal use works on both; no live LLM is called.
 \section{Numerical validation}
 \label{section:numericalValidation}
 
+\subsection{Methodology}
+\label{section:methodology}
+
+\textbf{Hypothesis.} Each added method (Y, then Z) improves the identification of
+vulnerable and repaired functions on an application that was not used for any choice.
+
+\textbf{Protocol.} All hyperparameters and all choices (about 140 settings: model family,
+$C$, weight and subset of the flow features, calibration and alarm threshold, second
+stage off/veto/veto+confirm) were compared with leave-one-application-out validation on
+the 9 validation pairs. The rule was: highest validation macro-F1, then pair accuracy,
+then detection F1. The previous model (X) was itself a candidate, so it would be replaced
+only by something better on validation. The fresh application was added before any
+training of this stage and scored once, after the choice.
+
+\textbf{Metrics.} \emph{Macro-F1} over the four classes present in the real data (LLM02,
+LLM05, LLM06, SAFE), so a prediction of any other class counts as an error;
+\emph{detection precision and recall} (vulnerable against SAFE); and \emph{pair
+accuracy}, the share of pairs where the vulnerable file gets its exact category
+\emph{and} the repaired file gets SAFE. Pair accuracy is the hardest metric and the one
+that matters most to a developer, since it measures whether the protection itself is
+recognised.
+
+\textbf{Statistics.} A paired bootstrap over pairs (5000 resamples; both files of a pair
+and both models always use the same resample) gives 95\% intervals; an exact McNemar test
+on the files that only one model gets right tests the difference; a Wilson interval is
+used for pair accuracy.
+
 \subsection{Data}
 \label{section:data}
 
@@ -506,22 +534,31 @@ applications, official framework documentation or a public CVE. Every SAFE snipp
 protected counterpart of a risky pattern, so that ``mentions SQL'' is not a shortcut to a
 label. The three sets were written at different times and in different styles: 199
 snippets for development, 63 for validation and 54 for a final synthetic test
-(Table~\ref{tab:synth}).
+(Figure~\ref{fig:balance}).
 
-\begin{table}[H]
+% bar length: 1 snippet = 0.17 cm
+\newcommand{\devbar}[2][muted]{\textcolor{#1}{\rule[-1pt]{\dimexpr 0.17cm*#2\relax}{8pt}}\ \small #2}
+\begin{figure}[H]
 \centering\small
-\begin{tabular}{@{}lccccccccc|c@{}}
-\toprule
-Set & LLM01 & LLM02 & LLM03 & LLM05 & LLM06 & LLM07 & LLM08 & LLM10 & SAFE & Total \\
+\begin{tabular}{@{}l l l r r@{}}
+\multicolumn{5}{@{}l}{\textbf{Risk classes are balanced at 18--21 snippets; SAFE has twice as many}}\\[2pt]
+ & & \textcolor{gray}{Development snippets} & \textcolor{gray}{Validation} & \textcolor{gray}{Test}\\
+\textbf{LLM01} & \textcolor{gray}{Prompt injection}            & \devbar{20} & 8 & 6\\
+\textbf{LLM02} & \textcolor{gray}{Sensitive info disclosure}   & \devbar{20} & 6 & 5\\
+\textbf{LLM03} & \textcolor{gray}{Supply chain}                & \devbar{18} & 4 & 3\\
+\textbf{LLM05} & \textcolor{gray}{Improper output handling}    & \devbar{21} & 7 & 6\\
+\textbf{LLM06} & \textcolor{gray}{Excessive agency}            & \devbar{20} & 4 & 3\\
+\textbf{LLM07} & \textcolor{gray}{System prompt leakage}       & \devbar{20} & 6 & 6\\
+\textbf{LLM08} & \textcolor{gray}{Vector store weaknesses}     & \devbar{20} & 6 & 6\\
+\textbf{LLM10} & \textcolor{gray}{Unbounded consumption}       & \devbar{20} & 6 & 5\\
+\textbf{SAFE}  & \textcolor{gray}{Secure counterparts}         & \devbar[accent]{40} & 16 & 14\\
 \midrule
-Development & 20 & 20 & 18 & 21 & 20 & 20 & 20 & 20 & 40 & 199 \\
-Validation  & 8 & 6 & 4 & 7 & 4 & 6 & 6 & 6 & 16 & 63 \\
-Test        & 6 & 5 & 3 & 6 & 3 & 6 & 6 & 5 & 14 & 54 \\
-\bottomrule
+ & Total & 199 & 63 & 54\\
 \end{tabular}
-\caption{Synthetic snippets per class.}
-\label{tab:synth}
-\end{table}
+\caption{Synthetic snippets per label in the development (bars), validation and final
+synthetic test sets.}
+\label{fig:balance}
+\end{figure}
 
 \textbf{Real application code.} Synthetic snippets are short (median 5 lines); real code
 is not (median 48 lines per file, 29\% of its tokens never seen in the synthetic data).
@@ -566,33 +603,6 @@ $C=0.03$. So from X onwards, including the final model, the training set is the 
 synthetic snippets plus the 20 functions of the validation applications that contain
 the weakness or its repair. To keep validation honest, each
 validation application is scored by a model trained without it (leave-one-application-out).
-
-\subsection{Methodology}
-\label{section:methodology}
-
-\textbf{Hypothesis.} Each added method (Y, then Z) improves the identification of
-vulnerable and repaired functions on an application that was not used for any choice.
-
-\textbf{Protocol.} All hyperparameters and all choices (about 140 settings: model family,
-$C$, weight and subset of the flow features, calibration and alarm threshold, second
-stage off/veto/veto+confirm) were compared with leave-one-application-out validation on
-the 9 validation pairs. The rule was: highest validation macro-F1, then pair accuracy,
-then detection F1. The previous model (X) was itself a candidate, so it would be replaced
-only by something better on validation. The fresh application was added before any
-training of this stage and scored once, after the choice.
-
-\textbf{Metrics.} \emph{Macro-F1} over the four classes present in the real data (LLM02,
-LLM05, LLM06, SAFE), so a prediction of any other class counts as an error;
-\emph{detection precision and recall} (vulnerable against SAFE); and \emph{pair
-accuracy}, the share of pairs where the vulnerable file gets its exact category
-\emph{and} the repaired file gets SAFE. Pair accuracy is the hardest metric and the one
-that matters most to a developer, since it measures whether the protection itself is
-recognised.
-
-\textbf{Statistics.} A paired bootstrap over pairs (5000 resamples; both files of a pair
-and both models always use the same resample) gives 95\% intervals; an exact McNemar test
-on the files that only one model gets right tests the difference; a Wilson interval is
-used for pair accuracy.
 
 \subsection{Results}
 \label{section:results}
