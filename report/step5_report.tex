@@ -1,0 +1,280 @@
+% LLM Security Scanner -- Step 5: improvements, integration and final presentation
+% Compile from the report/ folder: pdflatex step5_report.tex (twice)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\IfFileExists{lmodern.sty}{\usepackage{lmodern}\usepackage{microtype}}{\usepackage{mathptmx}}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{HTML}{2B6FD6}
+\definecolor{done}{HTML}{1E7B34}
+\definecolor{todo}{HTML}{B54708}
+\definecolor{codebg}{HTML}{F5F5F2}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.25}
+\lstset{basicstyle=\ttfamily\small, backgroundcolor=\color{codebg}, frame=none, breaklines=true,
+        columns=fullflexible, keepspaces=true, showstringspaces=false, upquote=true,
+        xleftmargin=6pt, xrightmargin=6pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\done}{\textcolor{done}{\textbf{done}}}
+\newcommand{\inprogress}{\textcolor{todo}{\textbf{in progress}}}
+\newcommand{\todo}{\textcolor{todo}{\textbf{to do}}}
+
+\title{\textbf{LLM Security Scanner --- Step 5}\\[4pt]
+       \large Improvements, integration and final presentation}
+\author{Diana Gavriletea, Patricia Sovan, Sebastian Bochis}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+This document lists what was done for step 5 of the project, requirement by requirement.
+The full method and results are in the final report (\code{MIRPR\_report.pdf}); the
+lab-by-lab report (\code{lab3\_report.pdf}, section 8) has every detail of this step.
+
+\section*{Status at a glance}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X l >{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+Requirement & Status & Where \\
+\midrule
+1. Improvements / optimisations of the AI models & \done & Section~\ref{sec:improve} \\
+2. Integrate and test the best model in the application & \done & Section~\ref{sec:integrate}: the scanner runs in the PPI team's application (PromptGuard): GitHub Action on pull requests and dashboard \\
+3. Short video (1--2 minutes) & \inprogress & Section~\ref{sec:video}: a demonstration of the integration is recorded; the short presentation video is still to do \\
+4. Document and analyse the new results & \done & Section~\ref{sec:results} \\
+5. Draft slides for the final presentation & \todo & Section~\ref{sec:slides} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ======================================================================
+\section{Improvements of the AI models}
+\label{sec:improve}
+
+The starting point was the model chosen in step 4 (method \textbf{X}): a linear SVM on
+character 2--4-grams of single functions, trained on the 262 synthetic snippets plus the
+functions of the two validation applications (weight 5), $C=0.03$. Its weakness was clear
+from the errors and from LIME: it recognises the \emph{topic} of a function (SQL, plotting,
+prompts) but not whether the protection is present. Three improvements address this.
+
+\begin{enumerate}
+  \item \textbf{Y: data-flow features from the syntax tree.} For each function we compute
+        34 features from the Python AST: \emph{sources} (values written by the model, rows
+        read from a database or a data frame), \emph{sinks} (code execution, SQL execution,
+        calls that send a prompt), \emph{flows} (a source reaches a sink through
+        assignments) and \emph{guards} (sandbox, read-only connection, SELECT allowlist,
+        defaults that keep data away from the model). They are joined to the n-grams with
+        a tuned weight.
+  \item \textbf{Z: symbolic second stage.} After the model, a short set of rules checks the
+        syntax tree. \emph{Veto}: a non-SAFE prediction becomes SAFE when the protection for
+        that category is present. \emph{Confirm}: a SAFE prediction becomes category $c$
+        when $c$ is the only category with unguarded evidence. Every alarm then carries the
+        evidence behind it.
+  \item \textbf{Calibrated confidence.} Platt scaling turns the SVM scores into
+        probabilities. The expected calibration error on validation fell from 0.43 to 0.31.
+        An alarm threshold on the calibrated probability was also tried; none improved the
+        results, so every alarm is kept and the probability is shown as its confidence.
+\end{enumerate}
+
+\textbf{Protocol.} About 140 settings (model family, $C$, weight and subset of the flow
+features, calibration and threshold, second stage off / veto / veto+confirm) were compared
+with leave-one-application-out validation on the 9 validation pairs; the step-4 model was a
+candidate too. Because the earlier test applications (Vanna, PandasAI) had already been
+scored twice, a \textbf{new test application}, LlamaIndex (6 pairs: LLM02, LLM05, LLM06),
+was added before any training of this step and scored once, after the choice. The chosen
+model is \textbf{X+Y+Z}.
+
+% ======================================================================
+\section{Integration and testing in the application}
+\label{sec:integrate}
+
+\textbf{Our application (the scanner).} The scanner now uses the X+Y+Z model. It splits
+each file into functions, scores every function, applies the second stage and reports each
+finding with its line range, OWASP category, confidence, the evidence from the syntax tree
+and a suggested fix. For integration it offers:
+
+\begin{itemize}
+  \item a Python API (\code{Scanner().scan\_source(code)}, \code{scan\_path(folder)}) and a
+        command line with Markdown or JSON output (documented JSON schema, version 1.1);
+  \item exit codes for continuous integration: 0 when nothing is found, 1 when there are
+        findings, 2 when the path does not exist;
+  \item a filter that skips files that do not use an LLM (no LLM library imported or
+        called, no identifier naming an LLM or a prompt; strings and comments are ignored),
+        so ordinary code is never reported and does not fail a CI job.
+\end{itemize}
+
+\textbf{Testing.} 13 automated tests check the JSON format, the exit codes and the filter
+(for example, \code{def add(a, b): return a + b} gives no finding and exit code 0, while a
+class that runs \code{exec} on the model's output is flagged LLM05). On the demonstration
+application the scanner reports the three planted weaknesses. Scanning \emph{whole files}
+of the real cases, which is harder than the controlled evaluation of
+Section~\ref{sec:results}, gives:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Scanner (whole files) & Validation F1 & Test F1 & Fresh test F1 & Fresh recall \\
+\midrule
+Step 4 model only & 0.64 & 0.36 & 0.10 & 1.00 \\
+\textbf{X+Y+Z (current)} & \textbf{0.84} & \textbf{0.53} & \textbf{0.30} & 1.00 \\
+\bottomrule
+\end{tabular}
+\caption{End-to-end evaluation of the scanner on whole files. On the fresh application both
+versions flag every file, including the repaired ones, so findings must be presented as code
+to review. Test: Vanna and PandasAI; fresh test: LlamaIndex.}
+\end{table}
+
+\textbf{Integration into the PPI team's application.} \done. The colleagues from the PPI
+course built \emph{PromptGuard}, an OWASP LLM checker for GitHub repositories: a GitHub
+Action (``LLM Security Guardian'') that analyses every new pull request with an LLM, and a
+dashboard for a head of security. Our scanner was added to it as a \emph{static scanner}
+next to their LLM analysis:
+\begin{itemize}
+  \item on every pull request, the Action runs our scanner (model version \code{lab6-v3}) on
+        the changed files and adds its findings to the bot's comment and to the dashboard,
+        marked ``(static scanner)'';
+  \item our findings only \emph{report}: they never block the merge, because the scanner
+        still produces false alarms; the merge is blocked by PromptGuard's own critical
+        findings;
+  \item the dashboard shows each finding with its OWASP category, file and line, our evidence
+        (for example ``the database connection is writable; model-written SQL runs with no
+        read-only mode or SELECT allowlist'') and a remediation.
+\end{itemize}
+
+\textbf{Test.} We opened a demonstration pull request in their repository with a small
+customer-support agent that contains deliberate mistakes (secrets in the system prompt, a
+shell command written by the model, SQL written by the model, refunds without approval).
+The Action analysed the file in 61.5 s. Our scanner checked the one LLM file and added
+3 findings: system prompt leakage in \code{answer\_customer} (LLM07), improper output
+handling in \code{run\_diagnostics} (LLM05) and excessive agency in
+\code{handle\_refund\_request} (LLM06), all shown in the dashboard next to PromptGuard's own
+findings (Figures~\ref{fig:pr} and \ref{fig:dash}). The pull request was made only for the
+demonstration and is not merged. A recording of the whole flow is available at
+\url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/integration_pr_comment.png}
+\caption{The PromptGuard bot comment on the demonstration pull request. The last line is our
+scanner: one LLM file checked, three findings added, reporting only.}
+\label{fig:pr}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/integration_dashboard.png}
+\caption{Findings of the demonstration pull request in the PromptGuard dashboard. The three
+findings marked ``(static scanner)'' come from our model.}
+\label{fig:dash}
+\end{figure}
+
+% ======================================================================
+\section{Video}
+\label{sec:video}
+
+\inprogress. A screen recording of the integration (2 min 41 s) shows the scanner on the demonstration application, the pull request with the bot's comment and the findings in the dashboard: \url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}. The short video for potential users (1--2 minutes, visual) is still to do. Planned content:
+\begin{enumerate}
+  \item The problem: an LLM application that runs the model's answer with \code{exec}, and
+        what an attacker can do with it (10--15 s).
+  \item The solution: a pull request is opened, the scanner runs, the vulnerable function
+        is marked with its OWASP category and the evidence (30--40 s).
+  \item The results: before/after the improvements, pairs recognised, false alarms
+        (20--30 s).
+\end{enumerate}
+
+% ======================================================================
+\section{New results and their analysis}
+\label{sec:results}
+
+\begin{table}[H]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+& \multicolumn{2}{c}{Validation} & \multicolumn{4}{c}{Fresh test (LlamaIndex)} & \multicolumn{2}{c}{Test (Vanna+PandasAI)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-7}\cmidrule(lr){8-9}
+Method & F1 & Pair & F1 & Pair & Recall & False al. & F1 & Pair \\
+\midrule
+Baseline: whole files, synthetic & 0.57 & 0.11 & -- & -- & -- & -- & 0.27 & 0.07 \\
+X (step 4) & 0.64 & 0.22 & 0.33 & 1/6 & 0.67 & 2/6 & 0.46 & 0.40 \\
+X+Y & 0.67 & 0.22 & 0.37 & 1/6 & 0.67 & 2/6 & 0.53 & 0.27 \\
+\textbf{X+Y+Z (chosen)} & \textbf{0.87} & \textbf{0.67} & \textbf{0.54} & \textbf{3/6} & \textbf{1.00} & 2/6 & 0.56 & 0.27 \\
+X+Z (ablation) & 0.84 & 0.67 & 0.51 & 3/6 & 1.00 & 2/6 & 0.44 & 0.27 \\
+\bottomrule
+\end{tabular}
+\caption{Contribution of each method. F1: macro-F1 over LLM02, LLM05, LLM06 and SAFE. Pair:
+the vulnerable file gets its exact category and the repaired file gets SAFE. False al.:
+repaired files flagged.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/lab6_confusion_fresh_test.png}
+\caption{Confusion matrices on the fresh application, X (left) and X+Y+Z (right).}
+\end{figure}
+
+\textbf{Analysis.}
+\begin{itemize}
+  \item \textbf{Z gives the largest gain.} On the fresh application, \emph{confirm}
+        recognises the two unguarded SQL tools that the model called SAFE, so recall rises
+        to 1.00 and 3 of 6 pairs are fully correct, against 1 of 6 for X. Y adds a smaller
+        gain (0.51 to 0.54 together with Z): it fixes the code-interpreter case, where the
+        model's output reaches \code{subprocess.run}.
+  \item \textbf{The gain is not statistically significant.} A paired bootstrap gives a
+        macro-F1 difference of $+0.21$ [$+0.01$, $+0.43$], but the exact McNemar test on
+        files gives $p=0.25$: only 3 files change (all corrected, none broken), and with 12
+        files no smaller difference than 6 files could reach $p<0.05$.
+  \item \textbf{Not every metric improves.} On the earlier test applications pair accuracy
+        fell from 0.40 to 0.27, because \emph{confirm} raised three new false alarms there.
+  \item \textbf{Data leaks (LLM02) are still never recognised} on new applications: the leak
+        is often one default value or one constant, which the n-grams barely see.
+  \item \textbf{The validation score is optimistic} (0.87 against 0.54 on the fresh test):
+        many settings were compared on 9 pairs, and the rules were written from validation
+        errors.
+\end{itemize}
+
+% ======================================================================
+\section{Draft slides for the final presentation}
+\label{sec:slides}
+
+\todo. Planned outline:
+\begin{enumerate}
+  \item \textbf{The problem and its challenges:} LLM applications introduce new weaknesses
+        (model output executed as code or SQL, agents with write access, user data sent to
+        the model); a vulnerable and a repaired function often differ in one line; no public
+        labelled dataset exists.
+  \item \textbf{The proposed solution:} a scanner that labels each function with an OWASP
+        LLM category, combining a learned model (X), data-flow features (Y) and symbolic
+        checks (Z), integrated into pull requests and a security dashboard.
+  \item \textbf{The results:} the X / X+Y / X+Y+Z table as a chart, the pairs recognised
+        (1/6 to 3/6), a real finding with its evidence, and the honest limits.
+\end{enumerate}
+
+% ======================================================================
+\section{Other work in this step}
+
+Following the teacher's feedback, the repository now has two main folders, \code{report/}
+and \code{code/}, and a condensed final report that follows the course template
+(title, abstract and contents on separate pages; approach as X, then X+Y, then X+Y+Z; one
+comparative table with the limitation that each method addresses). The earlier lab-by-lab
+report is kept.
+
+\end{document}

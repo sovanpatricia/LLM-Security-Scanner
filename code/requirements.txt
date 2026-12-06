@@ -1,0 +1,9 @@
+scikit-learn>=1.5
+pandas>=2.2
+numpy>=1.26
+scipy>=1.11
+matplotlib>=3.8
+joblib>=1.3
+lime>=0.2
+sqlalchemy>=2.0    # only for experiments/pilot/check_llamaindex_cases.py
+plotly>=5.0      # only for experiments/pilot/check_vanna_case.py and check_variant_cases.py

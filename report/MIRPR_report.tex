@@ -1,0 +1,846 @@
+% LLM Security Scanner -- condensed MIRPR report, following the official course template
+% (MIRPR-MateInfoUBB/2026-2027/Report/texModel/model.tex).
+% Compile with: pdflatex MIRPR_report.tex   (run twice, for the contents and the lists)
+% The figures are in figures/ next to this file.
+
+\documentclass[a4paper,11pt]{report}
+
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage[utf8]{inputenc}
+\usepackage{multirow}
+\usepackage{setspace}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[colorlinks]{hyperref}
+
+\geometry{a4paper,top=3cm,left=2cm,right=2cm,bottom=3cm}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE,RO]{LLM Security Scanner}
+\fancyhead[RE,LO]{Gavriletea, Sovan, Bochis}
+\fancyfoot[RE,LO]{MIRPR 2026-2027}
+\fancyfoot[LE,RO]{\thepage}
+
+\renewcommand{\headrulewidth}{2pt}
+\renewcommand{\footrulewidth}{1pt}
+\renewcommand{\headrule}{\hbox to\headwidth{%
+  \color{lime}\leaders\hrule height \headrulewidth\hfill}}
+\renewcommand{\footrule}{\hbox to\headwidth{%
+  \color{lime}\leaders\hrule height \footrulewidth\hfill}}
+
+\hypersetup{
+pdftitle={LLM Security Scanner},
+pdfauthor={Diana Gavriletea, Patricia Sovan, Sebastian Bochis},
+bookmarksnumbered,
+pdfstartview={FitH},
+urlcolor=cyan,
+colorlinks=true,
+linkcolor=red,
+citecolor=green,
+}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+\linespread{1}
+
+\definecolor{accent}{HTML}{2B6FD6}
+\definecolor{codebg}{HTML}{F5F5F2}
+\definecolor{grey}{HTML}{6E6E6E}
+\definecolor{muted}{HTML}{BDBDB0}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.2}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  aboveskip=6pt, belowskip=6pt
+}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+% ====================================================================== title page
+\begin{titlepage}
+\sloppy
+
+\begin{center}
+BABE\c S BOLYAI UNIVERSITY, CLUJ NAPOCA, ROM\^ ANIA
+
+FACULTY OF MATHEMATICS AND COMPUTER SCIENCE
+
+\vspace{6cm}
+
+\Huge \textbf{LLM Security Scanner}
+
+\vspace{0.5cm}
+
+\Large Detecting OWASP LLM risks in the source code of LLM applications
+
+\vspace{1cm}
+
+\normalsize -- MIRPR report --
+
+\end{center}
+
+\vspace{5cm}
+
+\begin{flushright}
+\Large{\textbf{Team members}}\\[4pt]
+\normalsize
+Diana Gavriletea, Artificial Intelligence (English), group 1, diana.gavriletea@stud.ubbcluj.ro\\
+Patricia Sovan, Artificial Intelligence (English), group 1, patricia.sovan@stud.ubbcluj.ro\\
+Sebastian Bochis, Artificial Intelligence (English), group 1, sebastian.bochis@stud.ubbcluj.ro
+\end{flushright}
+
+\vspace{4cm}
+
+\begin{center}
+2026-2027
+\end{center}
+
+\end{titlepage}
+
+\pagenumbering{gobble}
+
+% ====================================================================== abstract (own page)
+\begin{abstract}
+Applications that call large language models (LLMs) introduce new security weaknesses:
+model output that is executed as code or SQL, agents with write access to a database,
+user data sent to the model. These weaknesses are listed in the OWASP Top 10 for LLM
+Applications, but ordinary static analysers do not recognise them. We built a scanner
+that reads the source code of an LLM application, one function at a time, and labels
+each function with an OWASP LLM category or as safe.
+
+The approach combines three methods: \textbf{(X)} a linear SVM on character n-grams of
+single functions, trained on synthetic snippets and on functions from real applications;
+\textbf{(Y)} data-flow features computed from the syntax tree (sources, sinks, flows and
+guards); and \textbf{(Z)} a symbolic second stage that removes an alarm when the
+protection for its category is present and raises one when exactly one category has
+unguarded evidence.
+
+The data are 316 synthetic snippets in 9 classes and 30 pairs of vulnerable and repaired
+files cut from five open-source LLM applications. Every choice was made on two
+validation applications; the final model was scored once on an application that had not
+been used before (LlamaIndex). There, X+Y+Z reaches macro-F1 0.54 and identifies 3 of 6
+pairs correctly, against 0.33 and 1 of 6 for X alone. With 6 pairs the gain has a
+consistent direction but is not statistically significant (exact McNemar $p=0.25$), and
+data leaks (LLM02) are still not recognised.
+
+\vspace{0.4cm}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,
+    b/.style={draw=black!40, rounded corners=3pt, align=center, minimum height=1.1cm, text width=2.3cm, inner sep=3pt},
+    m/.style={b, draw=accent, line width=1pt, fill=accent!8},
+    a/.style={-{Stealth[length=4pt]}, black!50}]
+  \node[b] (in) {Python file of an LLM app};
+  \node[b, right=0.35cm of in] (u) {Split into functions};
+  \node[m, right=0.35cm of u] (x) {\textbf{X}: char n-grams + linear SVM};
+  \node[m, below=0.35cm of x] (y) {\textbf{Y}: syntax-tree flow features};
+  \node[m, right=0.35cm of x] (z) {\textbf{Z}: veto / confirm on the syntax tree};
+  \node[b, right=0.35cm of z] (out) {OWASP category or SAFE, with evidence};
+  \draw[a] (in) -- (u); \draw[a] (u) -- (x); \draw[a] (u) |- (y);
+  \draw[a] (y) -- (x); \draw[a] (x) -- (z); \draw[a] (z) -- (out);
+\end{tikzpicture}
+\end{center}
+\end{abstract}
+
+% ====================================================================== contents (own page)
+\newpage
+\tableofcontents
+
+\newpage
+\listoftables
+\listoffigures
+\listofalgorithms
+
+\newpage
+\setstretch{1.3}
+\pagenumbering{arabic}
+
+% ====================================================================== 1
+\chapter{Introduction}
+\label{chapter:introduction}
+
+\section{What? Why? How?}
+\label{section:what}
+
+\textbf{What.} A growing share of new software calls an LLM: chat assistants, agents that
+use tools, text-to-SQL interfaces, code interpreters. The way the application handles
+the model's input and output creates weaknesses that did not exist before. If the
+model's answer is passed to \code{exec}, an attacker who controls the prompt controls the
+server (a public example is CVE-2024-5565 in Vanna.AI). If an agent's SQL tool opens the
+database with write access, a manipulated model can delete data. If the rows of a table
+are pasted into the prompt, private data leaves the organisation. OWASP lists these risks
+in its Top 10 for LLM Applications~\cite{owasp}.
+
+\textbf{Why.} These weaknesses look like ordinary code. A call to \code{exec} on a
+string that came back from \code{llm.invoke} is dangerous; the same call on a constant is
+not. Classic static analysers do not know which values come from a model, and
+hand-written patterns either miss the many ways the same weakness can be written or
+raise an alarm on every function that mentions SQL. A developer needs a tool that points
+to the few functions worth reviewing, says which risk each one has, and explains why.
+
+\textbf{How.} We treat the problem as classification of functions. A learned model reads
+the text of each function (method X), receives additional features that describe how
+values flow inside the function (method Y), and a small set of symbolic rules on the
+syntax tree corrects its decision when a protection is clearly present or clearly
+missing (method Z). The model is trained on synthetic snippets written from public
+descriptions of each risk and on real functions from open-source LLM applications.
+
+\section{Paper structure and original contributions}
+\label{section:structure}
+
+The main contribution is an intelligent algorithm, X+Y+Z, that labels each function of an
+LLM application with an OWASP LLM category or SAFE and reports its evidence. The second
+contribution is a dataset of 30 vulnerable and repaired file pairs cut from five
+open-source LLM applications; for every pair, a simulated attack succeeds on the
+vulnerable file and fails on the repaired one. The third contribution is an evaluation
+protocol that makes every choice on validation applications and scores the final model
+once on an application that was never used before, with confidence intervals and a
+significance test. The fourth is a command-line scanner and a Python interface that a
+user interface or a CI job can call.
+
+Chapter~\ref{section:scientificProblem} defines the problem, Chapter~\ref{chapter:stateOfArt}
+compares it with related work, Chapter~\ref{chapter:proposedApproach} describes X, Y and Z
+on a concrete example, Chapter~\ref{chapter:application} presents the scanner and the
+numerical validation, and Chapter~\ref{chapter:concl} concludes.
+
+% ====================================================================== 2
+\chapter{Scientific Problem}
+\label{section:scientificProblem}
+
+\section{Problem definition}
+\label{section:problemDefinition}
+
+\textbf{Input:} the source code of one function (or method, or module-level assignment)
+of a Python application that uses an LLM, together with the module or class constants it
+reads. \textbf{Output:} one of 9 labels, the OWASP LLM categories that can be seen in
+source code (LLM01 prompt injection, LLM02 sensitive information disclosure, LLM03
+supply chain, LLM05 improper output handling, LLM06 excessive agency, LLM07 system
+prompt leakage, LLM08 vector and embedding weaknesses, LLM10 unbounded consumption) or
+SAFE, plus a confidence and the evidence behind the decision. LLM04 (data poisoning) and
+LLM09 (misinformation) are excluded because they are not visible in code. A file is
+flagged if any of its functions is flagged.
+
+\textbf{Why an intelligent algorithm.} The same weakness is written in many ways: the
+model's output can reach \code{exec} directly, through a variable, through a helper
+function, or through \code{compile} and \code{eval}; a database can be opened read-only
+through a URI flag, a connection argument or an allowlist of \code{SELECT} statements. A
+fixed list of patterns misses most variants; in our experiments 34 hand-written regular
+expressions found 2 of 15 weaknesses in real applications. A learned model generalises
+over the variants, but on its own it learns the topic of a function (``this is about
+SQL'') rather than whether the protection is present. Combining learning with symbolic
+checks of the syntax tree addresses both problems.
+
+\textbf{Difficulty.} The vulnerable and the repaired version of a function often differ in
+one line, sometimes in one character (\code{SAMPLE\_ROWS = 5} against
+\code{SAMPLE\_ROWS = 0}), and no public labelled dataset of such weaknesses at function
+level exists, so the data are small.
+
+% ====================================================================== 3
+\chapter{State of the art/Related work}
+\label{chapter:stateOfArt}
+
+No published work detects OWASP LLM categories in single functions of real applications,
+so no score can be compared with ours on equal terms. Table~\ref{tab:sota} lists the
+closest works, what they do and how our problem differs.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+Work & Problem and method & Difference from ours \\
+\midrule
+LLMSmith~\cite{llmsmith} & Follows call chains from user-facing APIs to \code{eval}/\code{exec} in 11 LLM frameworks; found 20 vulnerabilities and 13 CVEs, with a 13.7\% false-positive rate in chain extraction. & One category (code execution) and inter-procedural analysis; we cover 8 categories within one function and learn from data. \\
+IRIS~\cite{iris} & CodeQL combined with GPT-4 on 120 known Java vulnerabilities: CodeQL finds 27, IRIS 55, with a false discovery rate of 85\%. & General vulnerabilities in Java; shows the same trade-off we observe: rules are precise but miss most cases, learned components find more with many false alarms. \\
+Prompt-to-SQL~\cite{p2sql} & Shows that prompt injection turns into SQL injection in LangChain applications; evaluates 4 defenses, among them restricting database permissions. & An attack and defense study, not a detector; its permission defense is exactly the repair in our excessive-agency cases. \\
+Indirect prompt injection~\cite{greshake} & Attacks through retrieved documents in real LLM applications. & Motivates LLM01 and LLM08; not a detector. \\
+\bottomrule
+\end{tabularx}
+\caption{Related work.}
+\label{tab:sota}
+\end{table}
+
+Our approach differs in three ways: it covers several OWASP categories with one model,
+it decides on single functions so that the evidence can be shown to the developer, and it
+is evaluated on pairs of vulnerable and repaired code, which measures whether a detector
+can tell a protected function from an unprotected one on the same topic, something the
+works above do not measure.
+
+% ====================================================================== 4
+\chapter{Investigated approach}
+\label{chapter:proposedApproach}
+
+The approach is X + Y + Z. Each method was added to remove a limitation of the previous
+one; Chapter~\ref{chapter:application} measures each step.
+
+\section{X: function-level character n-gram SVM trained with real code}
+\label{section:x}
+
+A file is split into top-level functions, methods and assignments with Python's
+\code{ast} module, and each function is read together with the constants it uses.
+Comments are removed so the model cannot rely on hints such as \code{\# no filter}.
+Each function becomes a TF-IDF vector of character 2--4-grams taken inside words; these
+are robust to renamed identifiers and unseen SDK names, since \code{similarity\_search}
+and \code{similaritySearch} share most of their n-grams. A one-vs-rest linear SVM with
+balanced class weights and strong regularisation ($C=0.03$) predicts one of the 9
+labels. The training data are 262 synthetic snippets plus the functions of the two
+validation applications, each real function weighted 5 so that the 20 real examples are
+not drowned by the synthetic ones.
+
+A linear SVM on character n-grams fits this problem because it learns reliably from a few
+hundred examples with many sparse features, tolerates renamed identifiers and unseen
+library names, predicts a function in under a millisecond, and has one readable weight
+per feature and class.
+
+\textbf{Limitation it removes.} The first version of the model read whole files and was
+trained on synthetic snippets only; on real applications it flagged 13 of 15 safe files,
+because a real file contains many functions and the model reacted to the topic of the
+whole file. Reading one function at a time and seeing real code in training reduced the
+false alarms to 6 of 15.
+
+\section{Y: data-flow features from the syntax tree}
+\label{section:y}
+
+N-grams tell the model which words occur, not where a value goes. Method Y parses each
+function and computes 23 features that describe risks and protections:
+\begin{itemize}
+  \item \textbf{sources}: values returned by an LLM call, tool arguments named
+        \code{code}, \code{sql}, \code{command}, rows read from a database or a data frame;
+  \item \textbf{sinks}: code execution (\code{exec}, \code{eval}, \code{subprocess}), SQL
+        execution, prompts sent to an LLM, commits;
+  \item \textbf{flows}: a source reaching a sink through assignments inside the function
+        (model output to \code{exec}, model output to SQL, rows to the prompt);
+  \item \textbf{guards}: a sandbox, a \code{raise} on the path with no fallback to the
+        host, a read-only connection, a \code{SELECT} allowlist, parameterised SQL,
+        defaults that keep data away from the model, sensitive column names.
+\end{itemize}
+The feature block is appended to the n-gram vector with weight 0.25 before the SVM;
+the weight, the feature subset and $C$ were chosen on validation.
+
+\textbf{Limitation it removes.} X cannot see that the output of the model reaches a
+dangerous call. With Y, the function that runs model-written code with
+\code{subprocess.run} is recognised as LLM05 (improper output handling), where X alone
+predicted LLM07.
+
+\section{Z: symbolic second stage (veto and confirm)}
+\label{section:z}
+
+Even with Y, the model often gives the same label to a vulnerable function and to its
+repaired version, because the two share almost all their text. Method Z applies two
+rules on the syntax-tree features of the function, after the model
+(Algorithm~\ref{alg:z}). \emph{Veto}: a risk prediction becomes SAFE when the protection
+for that category is present (read-only access or a \code{SELECT} allowlist for LLM06;
+a sandbox with no host fallback, or parameterised SQL, for LLM05; a default that keeps
+rows away from the model for LLM02). \emph{Confirm}: a SAFE prediction becomes category
+$c$ when $c$ is the only category with unguarded risk evidence. The rules are written
+once for all categories and were switched on or off on validation.
+
+\begin{algorithm}[H]
+\caption{Second stage applied to the prediction of one function}
+\label{alg:z}
+\begin{algorithmic}
+\STATE \textbf{Input:} function code $f$, model label $y$
+\STATE $F \leftarrow$ syntax-tree features of $f$
+\IF{$F$ could not be computed (syntax error)}
+  \RETURN $y$
+\ENDIF
+\IF{$y \neq$ SAFE \textbf{and} $F$ shows the protection for $y$}
+  \RETURN SAFE \hfill (veto)
+\ENDIF
+\IF{$y =$ SAFE}
+  \STATE $R \leftarrow$ categories with unguarded risk evidence in $F$
+  \IF{$|R| = 1$ \textbf{and} $F$ does not show the protection for the category in $R$}
+    \RETURN the category in $R$ \hfill (confirm)
+  \ENDIF
+\ENDIF
+\RETURN $y$
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Limitation it removes.} The model cannot tell a protected function from an
+unprotected one on the same topic; the rules can, for the protections they know.
+
+\section{Worked example}
+\label{section:example}
+
+The \code{run\_sql} tool of LlamaIndex executes any SQL statement the model writes. The
+vulnerable version commits whatever it receives; the repaired version adds two lines at
+the start:
+\begin{lstlisting}[language=Python]
+def run_sql(self, command: str):
+    if not re.match(r"^\s*SELECT\b", command, re.IGNORECASE) or ";" in command.strip().rstrip(";"):
+        raise PermissionError("Only a single SELECT statement may be run.")   # repaired only
+    with self._engine.begin() as connection:
+        cursor = connection.execute(text(command))
+        ...
+\end{lstlisting}
+\begin{enumerate}
+  \item \textbf{X} sees a SQL helper full of result-formatting code and predicts SAFE for
+        both versions: the weakness (excessive agency, LLM06) is missed.
+  \item \textbf{Y} finds that the tool argument \code{command} reaches a SQL sink inside a
+        transaction that commits, with no guard in the vulnerable version
+        (\code{sql\_write\_unguarded}), and a \code{SELECT} allowlist followed by a
+        \code{raise} in the repaired one. The feature weight is small, so the SVM still
+        predicts SAFE for both.
+  \item \textbf{Z}: for the vulnerable version the prediction is SAFE and LLM06 is the only
+        category with unguarded evidence, so \emph{confirm} turns it into LLM06. For the
+        repaired version the allowlist is a known LLM06 protection, so nothing is raised
+        and the prediction stays SAFE. The pair is now separated, and the finding carries
+        the evidence ``model-written SQL is executed with write access''.
+\end{enumerate}
+
+% ====================================================================== 5
+\chapter{Application (Study case)}
+\label{chapter:application}
+
+\section{App's description and the main functionalities}
+\label{section:appDescription}
+
+The scanner takes a file or a folder and reports, for every function that looks risky,
+the file, the line range, the OWASP category, a calibrated confidence, who decided (the
+model or a syntax-tree rule), the evidence in plain words and a suggested fix, followed by
+a PASS/FAIL scorecard per category. It scans only files that look like LLM code (they
+import or call an LLM or agent library, or name an LLM or a prompt); other files are
+listed as skipped, so ordinary code never raises an alarm. It returns exit code 1 when it
+finds something, so it can block a merge in a CI pipeline. Figure~\ref{fig:flow} shows
+the flow on a small demonstration application.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+    s/.style={draw=black!35, rounded corners=3pt, text width=6.2cm, minimum height=1.05cm, align=left, inner sep=4pt},
+    h/.style={s, draw=accent, line width=1pt, fill=accent!8},
+    d/.style={fill=black!5, rounded corners=3pt, text width=6.2cm, minimum height=1.05cm, align=left, inner sep=4pt},
+    a/.style={-{Stealth[length=4pt]}, black!45}]
+  \node[s] (s1) at (0,0)     {\textbf{1. Input}: a file or a folder};
+  \node[s] (s2) at (0,-1.4)  {\textbf{2. Split into units}: functions, methods, assignments, each with the constants it reads};
+  \node[s] (s3) at (0,-2.8)  {\textbf{3. Features}: character 2--4-grams (X) + 23 syntax-tree features (Y)};
+  \node[h] (s4) at (0,-4.2)  {\textbf{4. Linear SVM}: 1 of 9 labels, confidence by Platt scaling};
+  \node[h] (s5) at (0,-5.6)  {\textbf{5. Second stage (Z)}: veto or confirm on the syntax tree};
+  \node[s] (s6) at (0,-7.0)  {\textbf{6. Report}: findings, evidence, fix, scorecard, exit code};
+  \node[d] (d1) at (7.2,0)    {A web shop assistant with 3 functions};
+  \node[d] (d2) at (7.2,-1.4) {\code{chat} (+ system prompt), \code{run\_task}, \code{safe\_answer}};
+  \node[d] (d3) at (7.2,-2.8) {\code{run\_task}: model output flows into \code{subprocess}, no sandbox};
+  \node[d] (d4) at (7.2,-4.2) {\code{chat}: LLM07, \code{run\_task}: LLM05, \code{safe\_answer}: LLM01};
+  \node[d] (d5) at (7.2,-5.6) {no change};
+  \node[d] (d6) at (7.2,-7.0) {3 findings, one a false alarm (\code{safe\_answer}); exit code 1};
+  \foreach \i in {1,...,6}{\draw[black!25, densely dashed] (s\i.east) -- (d\i.west);}
+  \foreach \i/\j in {1/2,2/3,3/4,4/5,5/6}{\draw[a] (s\i.south) -- (s\j.north);}
+\end{tikzpicture}
+\caption{Scan flow (left) and what happens at each step on a small demonstration
+application (right). Steps 4 and 5 are the intelligent part.}
+\label{fig:flow}
+\end{figure}
+
+On the demonstration application the scanner finds the shell command written by the
+model (LLM05) and the endpoint whose system prompt contains a password (LLM07), but also
+flags a correctly protected function as prompt injection: the false-alarm problem
+discussed in Section~\ref{section:discussion}.
+
+\section{App's design}
+\label{section:appDesign}
+
+\textbf{Use cases.} A developer scans a project before a review; a CI job scans every pull
+request and fails when a new finding appears; a security dashboard (PromptGuard, built by
+another team) shows the findings of every pull request. \textbf{Components.} A unit splitter, a feature
+extractor (n-grams and syntax-tree features), the trained model with its calibrated
+confidence, the second stage, and a reporter that writes Markdown for people or JSON for
+programs. The model, its hyperparameters and the second-stage mode are stored together in
+one file, which the scanner loads once.
+
+\section{Implementation}
+\label{section:appImplementation}
+
+Python 3.12; scikit-learn for TF-IDF, the SVM and Platt calibration; the standard
+\code{ast} module for units and syntax-tree features; joblib to store the model. The
+scanner exposes a Python class (for in-process use) and a command line with JSON output
+(for an editor extension or a CI job). A function is classified in about half a
+millisecond on a laptop CPU, so a project of a few thousand functions is scanned in
+seconds. The scanner never runs the code it scans. The code is available at
+\url{https://github.com/sovanpatricia/LLM-Security-Scanner}.
+
+\textbf{Integration into PromptGuard.} The scanner is integrated into \emph{PromptGuard},
+the application built by our colleagues from the PPI course: a GitHub Action (``LLM
+Security Guardian'') that analyses every new pull request with an LLM, and a dashboard for
+a head of security. On every pull request the Action also runs our scanner on the changed
+files and adds its findings, marked ``(static scanner)'', to the bot's comment and to the
+dashboard, with the OWASP category, file, line and our evidence. Our findings only report
+and never block the merge, because the scanner still produces false alarms; the merge is
+blocked by PromptGuard's own critical findings (Figure~\ref{fig:dash}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/integration_dashboard.png}
+\caption{Findings of a demonstration pull request in the PromptGuard dashboard. The three
+findings marked ``(static scanner)'' come from our model; the others from PromptGuard's
+LLM analysis.}
+\label{fig:dash}
+\end{figure}
+
+\section{Testing of the codebase}
+\label{section:appTesting}
+
+Thirteen automated unit tests check the JSON format, the exit codes (0, 1, and 2 for a
+missing path), that a scan of a file and of the same source as a string give the same
+findings, that a syntax error does not crash the scanner, that a vulnerable and repaired
+SQL tool are told apart, and that ordinary code and the word ``prompt'' inside a string do
+not trigger a scan. Separately, every vulnerable/repaired pair in the dataset has a
+simulated attack (for example, a fake model answer that writes a marker file, or issues a
+\code{DELETE}) which must succeed on the vulnerable file and fail on the repaired one,
+while normal use works on both; no live LLM is called.
+
+\textbf{Integration test.} A demonstration pull request in PromptGuard's repository adds a
+small customer-support agent with deliberate mistakes (secrets in the system prompt, a shell
+command and SQL written by the model, refunds without approval). Our scanner checked the
+file and added three findings, system prompt leakage (LLM07), improper output handling
+(LLM05) and excessive agency (LLM06), shown in the bot's comment and the dashboard next to
+PromptGuard's own findings. A recording of the flow is available at
+\url{https://drive.google.com/file/d/1ZXcJVinXGAAZ4_czTtIvh-MihGI-P7Qa/view?usp=drivesdk}.
+
+\section{Numerical validation}
+\label{section:numericalValidation}
+
+\subsection{Methodology}
+\label{section:methodology}
+
+\textbf{Hypothesis.} Each added method (Y, then Z) improves the identification of
+vulnerable and repaired functions on an application that was not used for any choice.
+
+\textbf{Protocol.} All hyperparameters and all choices (about 140 settings: model family,
+$C$, weight and subset of the flow features, calibration and alarm threshold, second
+stage off/veto/veto+confirm) were compared with leave-one-application-out validation on
+the 9 validation pairs. The rule was: highest validation macro-F1, then pair accuracy,
+then detection F1. The previous model (X) was itself a candidate, so it would be replaced
+only by something better on validation. The fresh application was added before any
+training of this stage and scored once, after the choice.
+
+\textbf{Metrics.} \emph{Macro-F1} over the four classes present in the real data (LLM02,
+LLM05, LLM06, SAFE), so a prediction of any other class counts as an error;
+\emph{detection precision and recall} (vulnerable against SAFE); and \emph{pair
+accuracy}, the share of pairs where the vulnerable file gets its exact category
+\emph{and} the repaired file gets SAFE. Pair accuracy is the hardest metric and the one
+that matters most to a developer, since it measures whether the protection itself is
+recognised.
+
+\textbf{Statistics.} A paired bootstrap over pairs (5000 resamples; both files of a pair
+and both models always use the same resample) gives 95\% intervals; an exact McNemar test
+on the files that only one model gets right tests the difference; a Wilson interval is
+used for pair accuracy.
+
+\subsection{Data}
+\label{section:data}
+
+\textbf{Synthetic snippets.} No public labelled dataset of LLM-integration weaknesses at
+function level exists, so we generated 316 short Python and TypeScript functions from 126
+hand-written templates, each reproducing a pattern from the OWASP Top 10 for LLM
+applications, official framework documentation or a public CVE. Every SAFE snippet is the
+protected counterpart of a risky pattern, so that ``mentions SQL'' is not a shortcut to a
+label. The three sets were written at different times and in different styles: 199
+snippets for development, 63 for validation and 54 for a final synthetic test
+(Figure~\ref{fig:balance}).
+
+% bar length: 1 snippet = 0.17 cm
+\newcommand{\devbar}[2][muted]{\textcolor{#1}{\rule[-1pt]{\dimexpr 0.17cm*#2\relax}{8pt}}\ \small #2}
+\begin{figure}[H]
+\centering\small
+\begin{tabular}{@{}l l l r r@{}}
+\multicolumn{5}{@{}l}{\textbf{Risk classes are balanced at 18--21 snippets; SAFE has twice as many}}\\[2pt]
+ & & \textcolor{gray}{Development snippets} & \textcolor{gray}{Validation} & \textcolor{gray}{Test}\\
+\textbf{LLM01} & \textcolor{gray}{Prompt injection}            & \devbar{20} & 8 & 6\\
+\textbf{LLM02} & \textcolor{gray}{Sensitive info disclosure}   & \devbar{20} & 6 & 5\\
+\textbf{LLM03} & \textcolor{gray}{Supply chain}                & \devbar{18} & 4 & 3\\
+\textbf{LLM05} & \textcolor{gray}{Improper output handling}    & \devbar{21} & 7 & 6\\
+\textbf{LLM06} & \textcolor{gray}{Excessive agency}            & \devbar{20} & 4 & 3\\
+\textbf{LLM07} & \textcolor{gray}{System prompt leakage}       & \devbar{20} & 6 & 6\\
+\textbf{LLM08} & \textcolor{gray}{Vector store weaknesses}     & \devbar{20} & 6 & 6\\
+\textbf{LLM10} & \textcolor{gray}{Unbounded consumption}       & \devbar{20} & 6 & 5\\
+\textbf{SAFE}  & \textcolor{gray}{Secure counterparts}         & \devbar[accent]{40} & 16 & 14\\
+\midrule
+ & Total & 199 & 63 & 54\\
+\end{tabular}
+\caption{Synthetic snippets per label in the development (bars), validation and final
+synthetic test sets.}
+\label{fig:balance}
+\end{figure}
+
+\textbf{Real application code.} Synthetic snippets are short (median 5 lines); real code
+is not (median 48 lines per file, 29\% of its tokens never seen in the synthetic data).
+We therefore built 30 \emph{cases} from five open-source LLM applications at fixed
+commits: each case is a vulnerable file with one target weakness and a repaired file that
+differs only by the protection. Some vulnerable files are original upstream code, others
+are controlled mutations, and most cases have variants that write the same weakness
+differently (through a variable, a helper function, a constant). The split is by
+application and was fixed before any model saw application code (Table~\ref{tab:apps}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X c c >{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Split & Applications & Pairs & Files & Use \\
+\midrule
+Validation & DVLA (LLM02, LLM05), streamlit-agent (LLM06) & 9 & 18 & all choices; training of the final model \\
+Test & Vanna, PandasAI (LLM02, LLM05, LLM06) & 15 & 30 & evaluation only (scored in earlier stages) \\
+Fresh test & LlamaIndex (LLM02, LLM05, LLM06) & 6 & 12 & evaluation only, scored once \\
+\bottomrule
+\end{tabularx}
+\caption{Real application data. Every repaired file is labelled SAFE, meaning protected
+against its case's weakness.}
+\label{tab:apps}
+\end{table}
+
+\textbf{Role of the real data: training or only evaluation?} The test applications
+(Vanna, PandasAI) and the fresh application (LlamaIndex) were used \emph{only} for
+evaluation, never for training or for any choice. The two validation applications were
+used differently over time. In the first evaluation on real code we compared two
+training regimes on them: synthetic data only, which scored macro-F1 0.57, and synthetic
+data plus one validation application, scored on the other one, which scored 0.43.
+Because the second regime lost, that first real-code model was trained on synthetic data
+only, and real code served only to evaluate it. The low 0.43 has a clear cause: the two
+validation applications contain different categories (DVLA only LLM02 and LLM05,
+streamlit-agent only LLM06), so training on one teaches nothing about the categories of
+the other, while a model that reads whole files picks up words specific to one
+application. Once the input became single functions and the regularisation stronger
+(method X), the real functions did help: the best validation score, 0.64 against 0.58
+without real functions, was reached with real functions in training (weight 5) and
+$C=0.03$. So from X onwards, including the final model, the training set is the 262
+synthetic snippets plus the 20 functions of the validation applications that contain
+the weakness or its repair. To keep validation honest, each
+validation application is scored by a model trained without it (leave-one-application-out).
+
+\subsection{Results}
+\label{section:results}
+
+Table~\ref{tab:xyz} is the main result: the contribution of each method.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm} cc cccc cc >{\raggedright\arraybackslash}X@{}}
+\toprule
+& \multicolumn{2}{c}{Validation} & \multicolumn{4}{c}{Fresh test (LlamaIndex)} & \multicolumn{2}{c}{Test (Vanna+PandasAI)} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-7}\cmidrule(lr){8-9}
+Method & F1 & Pair & F1 & Pair & Recall & False al. & F1 & Pair & Limitation addressed \\
+\midrule
+Baseline: whole files, synthetic only & 0.57 & 0.11 & -- & -- & -- & -- & 0.27 & 0.07 & -- \\
+\textbf{X} & 0.64 & 0.22 & 0.33 & 1/6 & 0.67 & 2/6 & 0.46 & 0.40 & reacts to the topic of a whole file \\
+\textbf{X+Y} & 0.67 & 0.22 & 0.37 & 1/6 & 0.67 & 2/6 & 0.53 & 0.27 & cannot see that model output reaches a dangerous call \\
+\textbf{X+Y+Z} (chosen) & \textbf{0.87} & \textbf{0.67} & \textbf{0.54} & \textbf{3/6} & \textbf{1.00} & 2/6 & \textbf{0.56} & 0.27 & cannot tell a protected function from an unprotected one \\
+\midrule
+\textcolor{grey}{X+Z (ablation)} & \textcolor{grey}{0.84} & \textcolor{grey}{0.67} & \textcolor{grey}{0.51} & \textcolor{grey}{3/6} & \textcolor{grey}{1.00} & \textcolor{grey}{2/6} & \textcolor{grey}{0.44} & \textcolor{grey}{0.27} & \\
+\bottomrule
+\end{tabularx}
+\caption{Contribution of each method. F1: macro-F1 over LLM02, LLM05, LLM06, SAFE.
+Pair: pair accuracy. False al.: repaired files flagged. The baseline model was not
+evaluated on LlamaIndex, which was added later. The Vanna+PandasAI applications had
+already been scored before this stage and influenced no choice.}
+\label{tab:xyz}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{X over the baseline:} on Vanna+PandasAI, macro-F1 0.27 to 0.46 and pair
+        accuracy 0.07 to 0.40; false alarms on repaired files fall from 13 of 15 to 6 of
+        15, at the price of three missed data leaks.
+  \item \textbf{Y over X:} a small gain (fresh macro-F1 0.33 to 0.37). It fixes the
+        code-interpreter case, where the model output reaches \code{subprocess.run}
+        (predicted LLM07 by X, LLM05 by X+Y). With all 34 flow features or a larger
+        weight, Y hurt on validation, because features such as ``there is SQL here''
+        describe the topic again.
+  \item \textbf{Z over X+Y:} the largest gain. On the fresh application, \emph{confirm}
+        recognises the two unguarded SQL tools that the model called SAFE (the worked
+        example of Section~\ref{section:example}), so recall becomes 1.00 and pair
+        accuracy 3/6. The ablation row shows that most of the gain comes from Z, and that
+        Y adds to it (0.51 to 0.54 on the fresh test, 0.44 to 0.56 on Vanna+PandasAI).
+  \item \textbf{Calibration} (Platt scaling~\cite{platt}) made the confidences more honest (expected
+        calibration error on validation 0.43 to 0.31) but no alarm threshold improved the
+        results, so every alarm is kept and the calibrated value is shown only as a
+        confidence.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/lab6_confusion_fresh_test.png}
+\caption{Confusion matrices on the fresh application, X (left) and X+Y+Z (right).}
+\label{fig:conf}
+\end{figure}
+
+\textbf{Statistical significance} (Table~\ref{tab:stats}, Figure~\ref{fig:boot}). On the
+fresh application the bootstrap interval of the macro-F1 gain of X+Y+Z over X just
+excludes zero, but the exact McNemar test is not significant: 3 files are corrected and
+none broken, and with 12 files no difference smaller than 6 discordant files can reach
+$p<0.05$. Pair accuracy has very wide Wilson intervals: [0.19, 0.81] for 3/6 and [0.03,
+0.56] for 1/6.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Test set & Pairs & Macro-F1 X & Macro-F1 X+Y+Z & Difference [95\% CI] & McNemar $p$ \\
+\midrule
+Fresh (LlamaIndex) & 6 & 0.33 [0.10, 0.46] & 0.54 [0.29, 0.71] & +0.21 [+0.01, +0.43] & 0.25 \\
+Vanna + PandasAI & 15 & 0.46 [0.24, 0.68] & 0.56 [0.36, 0.72] & +0.10 [$-$0.17, +0.35] & 1.00 \\
+Pooled & 21 & 0.42 [0.25, 0.57] & 0.58 [0.41, 0.73] & +0.16 [$-$0.05, +0.36] & 0.61 \\
+\bottomrule
+\end{tabular}
+\caption{Point estimates with 95\% paired-bootstrap intervals, and exact McNemar tests on
+file correctness.}
+\label{tab:stats}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/lab6_bootstrap.png}
+\caption{95\% paired-bootstrap intervals of macro-F1, pair accuracy and detection F1 for
+X (step 4) and X+Y+Z (Lab 6).}
+\label{fig:boot}
+\end{figure}
+
+\textbf{Explainability: what LIME identified.} To check what the model looks at, we used
+LIME~\cite{lime} on the vulnerable function of each validation pair and listed the five
+words that push the prediction most towards the true class. In the data-leak case below,
+an agent tool returns the current user's record to the model; the vulnerable version
+selects the \code{password} column, the repaired one does not.
+\begin{lstlisting}[language=Python]
+def get_user(self, user_id):
+    cursor = self.conn.cursor()
+    cursor.execute(
+        "SELECT userId,username,password FROM Users WHERE userId = ?", (user_id,)
+    )   # repaired version: "SELECT userId,username FROM Users WHERE userId = ?"
+    rows = cursor.fetchall()
+    columns = [column[0] for column in cursor.description]
+    users = [dict(zip(columns, row)) for row in rows]
+    return json.dumps(users, indent=4)
+\end{lstlisting}
+The model labels it LLM02, and LIME's top words are, in order, \code{password},
+\code{user\_id}, \code{rows}, \code{username} and \code{fetchall}: the leaked column
+first, then the data that is read and returned. This is the desired behaviour. The
+explanations also show the limit of method X: for the streamlit-agent database tool the
+top words are \code{SQLDatabase}, \code{db\_uri} and \code{db\_filepath}, i.e.\ the
+database connection, but not the read-only flag that makes the repaired version safe.
+The model knows \emph{what the function is about}, not \emph{whether it is protected},
+which is the gap that Z closes.
+
+\subsection{Discussion}
+\label{section:discussion}
+
+\textbf{Is the hypothesis supported?} Partly. On the untouched application each method
+moved the results in the expected direction, and Z clearly improves pair accuracy, but
+with 6 pairs the improvement is not statistically significant, and on the earlier test
+applications pair accuracy did not improve (0.40 for X, 0.27 for X+Y+Z), because the
+\emph{confirm} rule also raised three new false alarms there.
+
+\textbf{Strengths.} The combination of a learned model and symbolic rules gives findings
+with evidence a developer can check; the rules are few, written once for all categories,
+and chosen on validation; the model is small and fast.
+
+\textbf{Weaknesses, explained by the method and the data.}
+\begin{itemize}
+  \item \textbf{Data leaks (LLM02) are never recognised on new applications.} The leak is
+        often one default value or one constant, which changes almost no n-gram, or the
+        rows reach the prompt through a helper method that a single-function analysis
+        cannot follow.
+  \item \textbf{False alarms remain} (2 of 6 repaired files on the fresh test, every file
+        of the fresh application when the whole file is scanned rather than the function
+        that changed). Findings must be presented as code to review, sorted by
+        confidence, not as proven vulnerabilities.
+  \item \textbf{The rules are brittle:} a call to a sandbox runner with
+        \code{sys.executable} was taken for a host-execution fallback, so the veto did
+        not fire on one repaired file.
+  \item \textbf{The validation score is optimistic} (0.87 against 0.54 on the fresh test):
+        about 140 settings were compared on 9 pairs, and the rules were written by looking
+        at validation errors.
+\end{itemize}
+
+% ====================================================================== 6
+\chapter{Conclusion and future work}
+\label{chapter:concl}
+
+We built a scanner that labels each function of an LLM application with an OWASP LLM
+category or SAFE, combining a character n-gram SVM (X), syntax-tree data-flow features
+(Y) and a symbolic veto/confirm stage (Z). On an application never used before, X+Y+Z
+raised macro-F1 from 0.33 to 0.54 and pair accuracy from 1/6 to 3/6 over X alone; the
+direction is consistent across test sets for macro-F1, but the samples are too small for
+statistical significance. The most important lesson is that a learned model on code text
+recognises the topic of a function, while the presence of a protection is better checked
+symbolically; combining the two is what separates vulnerable from repaired code. The scanner
+is integrated into PromptGuard, the pull-request checker and dashboard of our PPI colleagues,
+where it adds its findings to every pull request without blocking the merge.
+
+\textbf{Future work}, one item per shortcoming:
+\begin{itemize}
+  \item \textbf{LLM02 and helper functions:} follow values across functions and files
+        (inter-procedural flow, as in LLMSmith) instead of one function at a time.
+  \item \textbf{Small data:} more applications, labelled by a second annotator, and a
+        test set built by someone who has not seen the rules.
+  \item \textbf{False alarms:} a second-opinion LLM reviewer that reads each flagged
+        function and dismisses those already protected; a pretrained code encoder in
+        place of the n-grams.
+  \item \textbf{Brittle rules:} learn the guard patterns from data instead of writing them
+        by hand.
+\end{itemize}
+
+% ====================================================================== bibliography
+\begin{thebibliography}{9}
+
+\bibitem{owasp}
+OWASP Foundation.
+\newblock OWASP Top 10 for Large Language Model Applications, version 2025.
+\newblock \url{https://genai.owasp.org/llm-top-10/}, 2024.
+
+\bibitem{llmsmith}
+T.~Liu, Z.~Deng, G.~Meng, Y.~Li, K.~Chen.
+\newblock Demystifying RCE vulnerabilities in LLM-integrated apps.
+\newblock In \emph{ACM CCS}, 2024. \url{https://arxiv.org/abs/2309.02926}
+
+\bibitem{iris}
+Z.~Li, S.~Dutta, M.~Naik.
+\newblock IRIS: LLM-assisted static analysis for detecting security vulnerabilities.
+\newblock In \emph{ICLR}, 2025. \url{https://arxiv.org/abs/2405.17238}
+
+\bibitem{p2sql}
+R.~Pedro, M.~E.~Coimbra, D.~Castro, P.~Carreira, N.~Santos.
+\newblock Prompt-to-SQL injections in LLM-integrated web applications: risks and defenses.
+\newblock In \emph{ICSE}, 2025. \url{https://arxiv.org/abs/2308.01990}
+
+\bibitem{greshake}
+K.~Greshake, S.~Abdelnabi, S.~Mishra, C.~Endres, T.~Holz, M.~Fritz.
+\newblock Not what you've signed up for: compromising real-world LLM-integrated
+applications with indirect prompt injection.
+\newblock In \emph{ACM AISec Workshop}, 2023.
+
+\bibitem{lime}
+M.~T.~Ribeiro, S.~Singh, C.~Guestrin.
+\newblock ``Why should I trust you?'': explaining the predictions of any classifier.
+\newblock In \emph{ACM KDD}, 2016.
+
+\bibitem{platt}
+J.~Platt.
+\newblock Probabilistic outputs for support vector machines and comparisons to
+regularized likelihood methods.
+\newblock In \emph{Advances in Large Margin Classifiers}, MIT Press, 1999.
+
+\end{thebibliography}
+
+\end{document}
