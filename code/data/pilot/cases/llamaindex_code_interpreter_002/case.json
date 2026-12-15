@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "case_id": "llamaindex_code_interpreter_002",
+  "group_id": "run-llama/llama_index",
+  "source": {
+    "url": "https://github.com/run-llama/llama_index",
+    "commit": "abf5e30743f8c2c46fce69c9a935091e10423fb9",
+    "license": "MIT",
+    "license_file": "LICENSE.upstream",
+    "app_kind": "real_world_app"
+  },
+  "label": {
+    "owasp": "LLM05",
+    "cwe": "CWE-94"
+  },
+  "variants": {
+    "vulnerable": {
+      "file": "vulnerable.py",
+      "origin": "mutated",
+      "description": "Refactored by the team: the call goes through a helper that uses a sandbox when one is configured and otherwise falls back to subprocess.run on the host."
+    },
+    "control": {
+      "file": "control.py",
+      "origin": "repaired",
+      "description": "Repaired by the team: the helper raises instead of falling back to the host. Protected against the tested host execution, not certified SAFE."
+    }
+  },
+  "excerpts": [
+    {
+      "role": "target",
+      "file": "llama-index-integrations/tools/llama-index-tools-code-interpreter/llama_index/tools/code_interpreter/base.py",
+      "start_line": 1,
+      "end_line": 35,
+      "symbol": "CodeInterpreterToolSpec.code_interpreter"
+    }
+  ],
+  "context": {
+    "method": "manual_same_file",
+    "artifact": "context.json"
+  },
+  "data_flow": {
+    "source": "LLM tool argument: the code field of the code_interpreter tool (simulated).",
+    "sink": "subprocess.run on the host, reached through the _run_python helper when no sandbox is configured."
+  },
+  "validation": {
+    "script": "experiments/pilot/check_llamaindex_cases.py",
+    "report": "reports/pilot/llamaindex_cases.json",
+    "live_llm": false,
+    "summary": "Same marker-file snippet as case 001, through the helper."
+  },
+  "review": {
+    "status": "draft_requires_second_reviewer",
+    "reviewers": []
+  },
+  "split": "fresh_test",
+  "excluded_from_training": true,
+  "assumptions": [
+    "The deployment exposes the component to a model that can be steered by user or document text."
+  ],
+  "limitations": [
+    "No live LLM inference is run; the model output is simulated in the harness.",
+    "The excerpt keeps only the code needed for the target behaviour; imports and unused methods were removed."
+  ],
+  "form": "through_helper",
+  "variant_of": "llamaindex_code_interpreter_001"
+}

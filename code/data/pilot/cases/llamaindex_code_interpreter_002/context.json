@@ -1,0 +1,5 @@
+{
+  "source_commit": "abf5e30743f8c2c46fce69c9a935091e10423fb9",
+  "purpose": "Non-executable note: the target method is self-contained in the excerpt; callers are the agent tool loop or the query engine of the same package.",
+  "segments": []
+}
